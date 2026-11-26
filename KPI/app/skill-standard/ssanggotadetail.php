@@ -543,7 +543,9 @@ $active_tab_ss = in_array($_GET['tab'] ?? '', ['umum', 'teknis']) ? $_GET['tab']
                 <ul class="navbar-nav nav-underline">
                     <li class="nav-item"> <a class="nav-link" data-lte-toggle="sidebar" href="#" role="button"> <i
                                 class="bi bi-list"></i> </a> </li>
-                    <?php if ($leveel == 7) { ?>
+                    <?php
+                    require_once 'helper/checkAdmin.php';
+                    if ($leveel == 7 || isDirekturOrHigher()) { ?>
                         <li class="nav-item d-none d-md-block">
                             <a href="skill-standard-adminhrd" class="nav-link">Kembali</a>
                         </li>
@@ -552,6 +554,9 @@ $active_tab_ss = in_array($_GET['tab'] ?? '', ['umum', 'teknis']) ? $_GET['tab']
                             <a href="ssanggota" class="nav-link">Kembali</a>
                         </li>
                     <?php } ?>
+                    <li class="nav-item d-none d-md-block">
+                        <a href="<?= getDashboardUrl() ?>" class="nav-link">Dashboard</a>
+                    </li>
 
                     <li class="nav-item d-none d-md-block"> <a href="#" data-bs-toggle="modal" data-bs-target="#SSmodal"
                             class="nav-link">Tambah Poin SS</a> </li>

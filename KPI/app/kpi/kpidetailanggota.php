@@ -774,6 +774,10 @@ if (isset($_POST['kpi_hapus'])) {
                                 <li class="nav-item d-none d-md-block"> 
                                     <a href="<?= $back_url ?>" class="nav-link">Kembali</a> 
                                 </li>
+                                <?php require_once 'helper/checkAdmin.php'; ?>
+                                <li class="nav-item d-none d-md-block"> 
+                                    <a href="<?= getDashboardUrl() ?>" class="nav-link">Dashboard</a> 
+                                </li>
                             <li class="nav-item d-none d-md-block"> <a href="#" data-bs-toggle="modal" data-bs-target="#exampleModal" class="nav-link">Tambah Poin KPI</a> </li>
                 </ul> <!--end::Start Navbar Links--> <!--begin::End Navbar Links-->
 

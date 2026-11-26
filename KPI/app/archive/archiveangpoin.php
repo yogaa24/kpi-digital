@@ -11,11 +11,16 @@ if (!isset($_SESSION['id_user'])) {
 
     // Ambil level user yang sedang login
     $id_user_login = $_SESSION['id_user'];
-    $sql_login = "SELECT level FROM tb_users WHERE id='$id_user_login'";
+    $sql_login = "SELECT username, nama_lngkp, bagian, jabatan, level FROM tb_users WHERE id='$id_user_login'";
     $result_login = mysqli_query($conn, $sql_login);
     $leveel_login = '';
     while ($hasil_login = mysqli_fetch_assoc($result_login)) {
         $leveel_login = $hasil_login['level'];
+        $_SESSION['level'] = $hasil_login['level'];
+        $_SESSION['username'] = $hasil_login['username'];
+        $_SESSION['jabatan'] = $hasil_login['jabatan'];
+        $_SESSION['bagian'] = $hasil_login['bagian'];
+        $_SESSION['nama_lngkp'] = $hasil_login['nama_lngkp'];
     }
 
     $id_user = isset($_GET['id']) ? intval($_GET['id']) : 0;
@@ -196,7 +201,9 @@ if (!isset($_SESSION['id_user'])) {
                 <ul class="navbar-nav nav-underline">
                     <li class="nav-item"> <a class="nav-link" data-lte-toggle="sidebar" href="#" role="button"> <i
                                 class="bi bi-list"></i> </a> </li>
-                    <?php if ($leveel_login == 7) { ?>
+                    <?php
+                    require_once 'helper/checkAdmin.php';
+                    if ($leveel_login == 7 || isDirekturOrHigher()) { ?>
                         <li class="nav-item d-none d-md-block">
                             <a href="archive-adminhrd-detail?id=<?= $id_user ?>" class="nav-link">Kembali</a>
                         </li>
@@ -205,6 +212,9 @@ if (!isset($_SESSION['id_user'])) {
                             <a href="archiveanggota?id=<?= $id_user ?>" class="nav-link">Kembali</a>
                         </li>
                     <?php } ?>
+                    <li class="nav-item d-none d-md-block">
+                        <a href="<?= getDashboardUrl() ?>" class="nav-link">Dashboard</a>
+                    </li>
                     <li class="nav-item d-none d-md-block"> <a href="archiveangdet?id=<?= $id_user ?>&idar=<?= urlencode($idar) ?>" class="nav-link">Detail KPI</a> </li>
                 </ul>
 
@@ -216,7 +226,7 @@ if (!isset($_SESSION['id_user'])) {
                     <li class="nav-item dropdown user-menu"> <a href="#" class="nav-link dropdown-toggle"
                             data-bs-toggle="dropdown"> <img style="margin-top: -2px;" src="assets/img/profile.png"
                                 class="user-image rounded-circle shadow" alt="User Image"> <span
-                                class="d-none d-md-inline"><?php echo $username ?></span> </a>
+                                class="d-none d-md-inline"><?php echo $_SESSION['username'] ?? $username ?></span> </a>
                         <ul style="width: 80px;" class="dropdown-menu dropdown-menu-end"> <!--begin::User Image-->
                             <li class="user-footer">
                                 <center> <a href="logout.php" class="btn btn-default btn-flat float-center">Sign out</a>

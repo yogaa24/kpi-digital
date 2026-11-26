@@ -41,14 +41,13 @@
                             <label class="form-label">Departemen <span class="text-danger">*</span></label>
                             <select class="form-select" name="departemen" id="departemen_register" required>
                                 <option value="">Pilih Departemen</option>
-                                <option value="Keuangan & Sales">KEUANGAN & SALES</option>
-                                <option value="Purchasing">PURCHASING</option>
+                                <option value="KEUANGAN & SALES">KEUANGAN & SALES</option>
+                                <option value="PURCHASING">PURCHASING</option>
                                 <option value="IT">IT</option>
                                 <option value="HRD">HRD</option>
-                                <option value="Logistik">LOGISTIC</option>
+                                <option value="LOGISTIC">LOGISTIC</option>
                                 <option value="GA">GA</option>
-                                <option value="Unit Bisnis Seed">UNIT BISNIS SEED</option>
-                                <option value="Unit Bisnis CP">UNIT BISNIS CP</option>
+                                <option value="UNIT BISNIS">UNIT BISNIS</option>
                             </select>
                         </div>
                     </div>
@@ -109,91 +108,142 @@
     </div>
 </div>
 
-<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
 <script>
-// ====== CHANGE DEPARTEMEN ======
-document.getElementById('departemen_register').addEventListener('change', function() {
+// ====== DATA KADEP & MANAGER PER DEPARTEMEN ======
+const deptConfig = {
+    'GA': {
+        kadep: 'Nandang Ernoko',
+        managers: ['Nandang Ernoko'],
+        penilai: ['Diana Wulandari', 'Nandang Ernoko']
+    },
+    'HRD': {
+        kadep: 'Riza Dwi Fitrianingtyas',
+        managers: ['Siwi Mardlatus Syarifah', 'Riza Dwi Fitrianingtyas'],
+        penilai: ['Riza Dwi Fitrianingtyas', 'Diana Wulandari']
+    },
+    'PURCHASING': {
+        kadep: 'Arini Dina Yasmin',
+        managers: ['Arini Dina Yasmin'],
+        penilai: ['Diana Wulandari', 'Arini Dina Yasmin']
+    },
+    'KEUANGAN & SALES': {
+        kadep: 'Vita Ari Puspita',
+        managers: [
+            'Ahmad Syaiti',
+            'Ifa Istifarini',
+            'Evi Yulia Purnamasari',
+            'Ibnu Sutoro'
+        ],
+        penilai: ['Vita Ari Puspita', 'Diana Wulandari']
+    },
+    'LOGISTIC': {
+        kadep: 'Kurniawan Pratama Arifin',
+        managers: [
+            "Mu'amar Kadafi",
+            'Ahmad Fauzan'
+        ],
+        penilai: ['Kurniawan Pratama Arifin', 'Diana Wulandari']
+    },
+    'UNIT BISNIS': {
+        kadep: 'Arfin Indra Cahyadi',
+        managers: [
+            'Acep Andriyanto',
+            'Tri Endang Iswati',
+            'Ahmad Muhlisin',
+            'Arfin Indra Cahyadi'
+        ],
+        penilai: ['Arfin Indra Cahyadi', 'Diana Wulandari']
+    },
+    'IT': {
+        kadep: 'Diana Wulandari',
+        managers: ['Wahyu Arif Prasetyo'],
+        penilai: ['Diana Wulandari']
+    }
+};
+
+const allKadepList = [
+    'Nandang Ernoko',
+    'Riza Dwi Fitrianingtyas',
+    'Arini Dina Yasmin',
+    'Vita Ari Puspita',
+    'Kurniawan Pratama Arifin',
+    'Arfin Indra Cahyadi',
+    'Diana Wulandari'
+];
+
+function updateRegisterOptions() {
+    const dept = document.getElementById('departemen_register').value;
+    const jabatan = document.getElementById('jabatan_register').value;
     const penilaiSelect = document.getElementById('penilai_register');
     const atasanSelect = document.getElementById('atasan_register');
-    let items = [];
+
+    let atasanItems = ['Pilih Atasan'];
     let penilaiItems = [];
 
-    if (this.value === 'Keuangan & Sales') {
-        penilaiItems = ['Diana Wulandari', 'Vita Ari Puspitasari'];
-        items = ["Pilih Atasan", "Ibnu Sutoro", "Evi Yulia Purnama Sari", "Ahmad Syaiti", "Iva Isti Farini"];
-    }
-    else if (this.value === 'IT') {
-        penilaiItems = ['Diana Wulandari'];
-        items = ["Pilih Atasan", "Wahyu Arif Prasetyo"];
-    }  
-    else if (this.value === 'Purchasing') {
-        penilaiItems = ['Diana Wulandari'];
-        items = ["Pilih Atasan", "Arini Dina Yasmin"];
-    } 
-    else if (this.value === 'HRD') {
-        penilaiItems = ['Diana Wulandari', "Riza Dwi Fitrianingtyas"];
-        items = ["Pilih Atasan", "Riza Dwi Fitrianingtyas","Siwi Mardlatus Syafirah"];
-    }
-    else if (this.value === 'Logistik') {
-        penilaiItems = ['Diana Wulandari',"Kurniawan Pratama Arifin"];
-        items = ["Pilih Atasan", "Fauzan","Wildan Ma'ruf N. W."];
-    } 
-    else if (this.value === 'GA') {
-        penilaiItems = ['Nandang Ernoko'];
-        items = ["Pilih Atasan", "Nandang", "Wawan"];
-    }
-    else if (this.value === 'Unit Bisnis Seed') {
-        penilaiItems = ['Heru Sucahyo'];
-        items = ["Pilih Atasan", "Acep Andriyanto", "Yama Muhammad", "Ahmad Muhlisin"];
-    }
-    else if (this.value === 'Unit Bisnis CP') {
-        penilaiItems = ['Diana Wulandari','Arfin Indra Cahyadi'];
-        items = ["Pilih Atasan", "Arfin Indra Cahyadi"];
+    const cfg = deptConfig[dept];
+
+    if (jabatan === 'Direktur') {
+        atasanItems = ['Pilih Atasan', 'Direksi', 'Marsudi'];
+        penilaiItems = ['Marsudi'];
+    } else if (jabatan === 'Kadep') {
+        atasanItems = ['Pilih Atasan', 'Diana Wulandari', 'Marsudi'];
+        penilaiItems = ['Marsudi', 'Diana Wulandari'];
+    } else if (jabatan === 'Manager') {
+        if (cfg) {
+            atasanItems = ['Pilih Atasan', cfg.kadep, ...allKadepList.filter(k => k !== cfg.kadep)];
+            penilaiItems = cfg.kadep === 'Diana Wulandari' ? ['Marsudi'] : ['Diana Wulandari', cfg.kadep];
+        } else {
+            atasanItems = ['Pilih Atasan', ...allKadepList];
+            penilaiItems = ['Diana Wulandari'];
+        }
+    } else if (jabatan === 'Koordinator') {
+        if (cfg) {
+            const combined = [cfg.kadep, ...cfg.managers, ...allKadepList];
+            const uniqueList = [...new Set(combined)];
+            atasanItems = ['Pilih Atasan', ...uniqueList];
+            penilaiItems = cfg.penilai;
+        } else {
+            atasanItems = ['Pilih Atasan', ...allKadepList];
+            penilaiItems = ['Diana Wulandari'];
+        }
+    } else {
+        // Karyawan atau belum pilih jabatan
+        if (cfg) {
+            atasanItems = ['Pilih Atasan', ...cfg.managers];
+            penilaiItems = cfg.penilai;
+        }
     }
 
+    renderAtasan(atasanItems, atasanSelect);
     renderPenilai(penilaiItems, penilaiSelect);
-    renderAtasan(items, atasanSelect);
-});
+}
 
-
-document.getElementById('jabatan_register').addEventListener('change', function() {
-    const atasanSelect = document.getElementById('atasan_register');
-    let items = [];
-
-    if (this.value === 'Koordinator') {
-        items = ["Pilih Atasan", "Diana Wulandari", "Vita Ari Puspita", "Riza Dwi Fitrianingtyas","Kurniawan Pratama Arifin", "Heru Sucahyo", "Arfin Indra Cahyadi"];
-    }
-    else if (this.value === 'Manager') {
-         items = ["Pilih Atasan", "Diana Wulandari", "Vita Ari Puspita", "Riza Dwi Fitrianingtyas","Kurniawan Pratama Arifin", "Heru Sucahyo", "Arfin Indra Cahyadi"];
-    }  
-    else if (this.value === 'Kadep') {
-        items = ["Pilih Atasan", "Diana Wulandari"];
-    } 
-    else if (this.value === 'Direktur') {
-        items = ["Pilih Atasan", "Direksi"];
-    }
-    else if (this.value === 'Karyawan') {
-        // ⚠️ PENTING: JANGAN overwrite dari departemen
-        return;
-    }
-
-    renderAtasan(items, atasanSelect);
-});
+document.getElementById('departemen_register').addEventListener('change', updateRegisterOptions);
+document.getElementById('jabatan_register').addEventListener('change', updateRegisterOptions);
 
 // ====== FUNCTION RENDER OPTION ======
 function renderPenilai(items, selectElement) {
-    let str = "";
-    for (let item of items) {
-        str += `<option value="${item}" selected>${item}</option>`;
+    if (!items || items.length === 0) {
+        selectElement.innerHTML = '<option value="">Pilih Penilai</option>';
+        return;
     }
+    let str = "";
+    items.forEach((item, index) => {
+        const isSelected = index === 0 ? 'selected' : '';
+        str += `<option value="${item}" ${isSelected}>${item}</option>`;
+    });
     selectElement.innerHTML = str;
 }
 
 function renderAtasan(items, selectElement) {
     let str = "";
-    for (let item of items) {
-        str += `<option>${item}</option>`;
-    }
+    items.forEach((item, index) => {
+        if (index === 0 && item === 'Pilih Atasan') {
+            str += `<option value="">${item}</option>`;
+        } else {
+            str += `<option value="${item}">${item}</option>`;
+        }
+    });
     selectElement.innerHTML = str;
 }
 </script>

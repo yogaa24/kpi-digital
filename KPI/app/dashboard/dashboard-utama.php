@@ -9,7 +9,14 @@ if (!isset($_SESSION['id_user'])) {
 require 'helper/config.php';
 require_once 'helper/period_helper.php';
 require 'helper/getUser.php';
+require_once 'helper/checkAdmin.php';
 require 'helper/verified_functions.php';
+
+// Jika user adalah direktur yang dashboard utamanya adalah data-karyawan (misal direktur1, direktur2, direktur3), arahkan ke data-karyawan
+if (function_exists('isDirekturKeDataKaryawan') && isDirekturKeDataKaryawan()) {
+    header("Location: data-karyawan");
+    exit();
+}
 
 mysqli_report(MYSQLI_REPORT_OFF);
 

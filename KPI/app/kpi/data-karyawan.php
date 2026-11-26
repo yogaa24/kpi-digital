@@ -161,11 +161,13 @@ $periode_aktif = date('F Y');
                                     </span>
                                 </div>
                             </div>
+                            <?php if (!isDirekturKeDataKaryawan()): ?>
                             <div class="col-lg-4 text-lg-end mt-3 mt-lg-0">
-                                <a href="dashboard-utama" class="btn btn-light shadow-sm fw-bold px-4 py-2" style="border-radius: 10px;">
+                                <a href="<?= getDashboardUrl() ?>" class="btn btn-light shadow-sm fw-bold px-4 py-2" style="border-radius: 10px;">
                                     <i class="bi bi-arrow-left me-1"></i> Dashboard Utama
                                 </a>
                             </div>
+                            <?php endif; ?>
                         </div>
                     </div>
 

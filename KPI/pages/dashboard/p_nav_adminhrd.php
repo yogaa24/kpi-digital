@@ -8,10 +8,13 @@
             </li>
 
             <li class="nav-item d-none d-md-block">
-                <?php $nav_dash_url = (isset($_SESSION['level']) && $_SESSION['level'] == 7) ? 'dashboard-adminhrd' : 'dashboard-utama'; ?>
+                <?php
+                require_once 'helper/checkAdmin.php';
+                $nav_dash_url = getDashboardUrl();
+                ?>
                 <a href="<?= $nav_dash_url ?>" class="nav-link">Dashboard</a>
             </li>
-            <?php if (isset($_SESSION['level']) && ($_SESSION['level'] >= 5 || ($_SESSION['id_user'] ?? 0) == 1) && $_SESSION['level'] != 7) { ?>
+            <?php if (!isAdminHRD() && !isDirekturKeDataKaryawan() && (isset($_SESSION['level']) && ($_SESSION['level'] >= 5 || ($_SESSION['id_user'] ?? 0) == 1))) { ?>
             <li class="nav-item d-none d-md-block">
                 <a href="data-karyawan" class="nav-link">Data Karyawan</a>
             </li>

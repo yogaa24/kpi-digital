@@ -2,7 +2,8 @@
     <div class="container-fluid"> <!--begin::Start Navbar Links-->
         <ul class="navbar-nav nav-underline">
             <li class="nav-item"> <a class="nav-link" data-lte-toggle="sidebar" href="#" role="button"> <i class="bi bi-list"></i> </a> </li>
-            <li class="nav-item d-none d-md-block"> <a href="dashboard-utama" class="nav-link">Dashboard</a> </li>
+            <?php require_once 'helper/checkAdmin.php'; ?>
+            <li class="nav-item d-none d-md-block"> <a href="<?= getDashboardUrl() ?>" class="nav-link">Dashboard</a> </li>
             <li class="nav-item d-none d-md-block"> <a href="home-kpi-real" class="nav-link">Home</a> </li>
             <li class="nav-item d-none d-md-block"> <a href="#" data-bs-toggle="modal" data-bs-target="#exampleModal" class="nav-link">Tambah Poin KPI</a> </li>
             

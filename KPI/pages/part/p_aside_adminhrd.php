@@ -1,6 +1,11 @@
+<?php
+require_once 'helper/checkAdmin.php';
+$aside_dash_url = getDashboardUrl();
+$aside_brand_url = isDirekturKeDataKaryawan() ? 'data-karyawan' : (isAdminHRD() ? 'dashboard-adminhrd' : 'home-kpi-real');
+?>
 <aside class="app-sidebar bg-body-secondary shadow" data-bs-theme="dark">
     <div class="sidebar-brand">
-        <a href="home-kpi-real" class="brand-link">
+        <a href="<?= $aside_brand_url ?>" class="brand-link">
             <img src="assets/img/logokpi.png" alt="Logo" class="brand-image opacity-100">
             <span class="brand-text fw-light">KPI Digital</span>
         </a>
@@ -9,7 +14,6 @@
         <nav class="mt-2">
             <ul class="nav sidebar-menu flex-column" data-lte-toggle="treeview" role="menu" data-accordion="false">
 
-                <?php $aside_dash_url = (isset($_SESSION['level']) && $_SESSION['level'] == 7) ? 'dashboard-adminhrd' : 'dashboard-utama'; ?>
                 <li class="nav-item"> <a href="<?= $aside_dash_url ?>" class="nav-link"> <i class="nav-icon bi bi-speedometer2"></i>
                         <p>Dashboard</p>
                     </a>

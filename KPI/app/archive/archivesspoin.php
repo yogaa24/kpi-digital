@@ -96,7 +96,8 @@ if (!isset($_SESSION['id_user'])) {
                         <a href="<?= $back_url ?>" class="nav-link"><i class="bi bi-arrow-left me-1"></i> Kembali</a>
                     </li>
                     <li class="nav-item d-none d-md-block">
-                        <a href="dashboard-utama" class="nav-link">Dashboard</a>
+                        <?php require_once 'helper/checkAdmin.php'; ?>
+                        <a href="<?= getDashboardUrl() ?>" class="nav-link">Dashboard</a>
                     </li>
                 </ul>
                 <ul class="navbar-nav ms-auto">

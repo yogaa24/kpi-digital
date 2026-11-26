@@ -80,7 +80,8 @@ $result_bagian = mysqli_query($conn, $sql_bagian);
                                         </div>
 
                                         <div>
-                                            <a href="dashboard-adminhrd"
+                                            <?php require_once 'helper/checkAdmin.php'; ?>
+                                            <a href="<?= getDashboardUrl() ?>"
                                             class="btn btn-light btn-sm shadow-sm">
                                                 <i class="bi bi-arrow-left me-1"></i>
                                                 Kembali ke Dashboard

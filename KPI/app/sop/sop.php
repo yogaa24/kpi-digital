@@ -67,8 +67,9 @@
                             <a href="updatesop" class="btn btn-outline-primary btn-sm px-3 me-2">
                                 <i class="bi bi-gear-fill me-1"></i> Kelola / Upload SOP
                             </a>
-                            <?php if ((isset($_SESSION['level']) && $_SESSION['level'] == 7) || (isset($_SESSION['jabatan']) && $_SESSION['jabatan'] == 'Admin HRD')) { ?>
-                                <a href="dashboard-adminhrd" class="btn btn-secondary btn-sm px-3 shadow-sm">
+                            <?php require_once 'helper/checkAdmin.php'; ?>
+                            <?php if (isAdminHRD() || isDirekturKeDataKaryawan()) { ?>
+                                <a href="<?= getDashboardUrl() ?>" class="btn btn-secondary btn-sm px-3 shadow-sm">
                                     <i class="bi bi-arrow-left me-1"></i> Kembali ke Dashboard
                                 </a>
                             <?php } else { ?>

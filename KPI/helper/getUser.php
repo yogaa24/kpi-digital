@@ -28,5 +28,17 @@ while ($hasil = mysqli_fetch_assoc($result)) {
 if (isset($leveel)) {
     $_SESSION['level'] = $leveel;
 }
+if (!empty($username)) {
+    $_SESSION['username'] = $username;
+}
+if (isset($jabatan)) {
+    $_SESSION['jabatan'] = $jabatan;
+}
+if (isset($bagian)) {
+    $_SESSION['bagian'] = $bagian;
+}
+if (isset($nama_lngkp)) {
+    $_SESSION['nama_lngkp'] = $nama_lngkp;
+}
 $nama_lngkp = mysqli_real_escape_string($conn, (string) ($nama_lngkp ?? ''));
 ?>

@@ -8,7 +8,8 @@
             </li>
 
             <li class="nav-item d-none d-md-block">
-                <a href="dashboard-utama" class="nav-link">Dashboard</a>
+                <?php require_once 'helper/checkAdmin.php'; ?>
+                <a href="<?= getDashboardUrl() ?>" class="nav-link">Dashboard</a>
             </li>
 
             <li class="nav-item d-none d-md-block">

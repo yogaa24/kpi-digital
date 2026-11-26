@@ -629,6 +629,8 @@ function tmapil($bl, $th){
                                     <a href="kpikabag" class="nav-link">Kembali</a>
                                 </li>
                             <?php } ?>
+                    <?php require_once 'helper/checkAdmin.php'; ?>
+                    <li class="nav-item d-none d-md-block"> <a href="<?= getDashboardUrl() ?>" class="nav-link">Dashboard</a> </li>
                     <li class="nav-item d-none d-md-block"> <a href="kpidetailanggota?id=<?= $_GET['id']; ?>&from=<?= $from ?>" class="nav-link">Detail KPI</a> </li>
                     <li class="nav-item d-none d-md-block"> 
                         <a href="home-kpi-simulasi?id=<?= $_GET['id']; ?>&from=<?= urlencode($from) ?>" class="nav-link">

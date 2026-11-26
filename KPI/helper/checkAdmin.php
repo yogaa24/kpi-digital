@@ -7,7 +7,7 @@
 function isAdminHRD() {
     global $leveel, $username;
     $level = intval($_SESSION['level'] ?? ($leveel ?? 0));
-    $user = strtolower($username ?? ($_SESSION['username'] ?? ''));
+    $user = strtolower($_SESSION['username'] ?? ($username ?? ''));
     return $level == 7 || $user === 'adminhrd';
 }
 
@@ -61,8 +61,8 @@ function isDirekturOrHigher() {
     global $leveel, $jabatan, $nama_lngkp;
     $level = intval($_SESSION['level'] ?? ($leveel ?? 0));
     $id = intval($_SESSION['id_user'] ?? 0);
-    $user_jabatan = strtolower($jabatan ?? '');
-    $user_nama = strtolower($nama_lngkp ?? '');
+    $user_jabatan = strtolower($_SESSION['jabatan'] ?? ($jabatan ?? ''));
+    $user_nama = strtolower($_SESSION['nama_lngkp'] ?? ($nama_lngkp ?? ''));
 
     // Level 7 adalah Admin HRD, bukan Direktur
     if (isAdminHRD()) {
@@ -88,31 +88,37 @@ function isDirektur() {
  * Cek apakah user adalah Direktur Operasional
  */
 function isDirekturOperasional() {
-    global $jabatan, $username, $nama_lngkp;
-    $user_jabatan = strtolower(trim($jabatan ?? ''));
-    $user_name = strtolower(trim($username ?? ($_SESSION['username'] ?? '')));
-    $user_nama = strtolower(trim($nama_lngkp ?? ''));
+    global $jabatan, $bagian, $username, $nama_lngkp;
+    $id = intval($_SESSION['id_user'] ?? 0);
+    $user_jabatan = strtolower(trim($_SESSION['jabatan'] ?? ($jabatan ?? '')));
+    $user_bagian = strtolower(trim($_SESSION['bagian'] ?? ($bagian ?? '')));
+    $user_name = strtolower(trim($_SESSION['username'] ?? ($username ?? '')));
+    $user_nama = strtolower(trim($_SESSION['nama_lngkp'] ?? ($nama_lngkp ?? '')));
 
     return (
+        $id === 1 ||
         strpos($user_jabatan, 'direktur operasional') !== false ||
         strpos($user_jabatan, 'direkturop') !== false ||
-        $user_name === 'dirop' ||
-        strpos($user_nama, 'direktur operasional') !== false
+        strpos($user_bagian, 'direktur operasional') !== false ||
+        in_array($user_name, ['dirop', 'diana']) ||
+        strpos($user_nama, 'direktur operasional') !== false ||
+        strpos($user_nama, 'diana wulandari') !== false
     );
 }
 
 /**
  * Cek apakah user adalah direktur yang diarahkan ke data-karyawan (direktur1, direktur2, direktur3, dll)
- * Direktur Operasional dikecualikan karena diarahkan ke dashboard-utama
+ * Direktur Operasional & Super Sales dikecualikan karena diarahkan ke dashboard-utama
  */
 function isDirekturKeDataKaryawan() {
-    global $leveel, $jabatan, $username;
+    global $leveel, $jabatan, $bagian, $username;
     $level = intval($_SESSION['level'] ?? ($leveel ?? 0));
-    $user_jabatan = strtolower(trim($jabatan ?? ''));
-    $user_name = strtolower(trim($username ?? ($_SESSION['username'] ?? '')));
+    $user_jabatan = strtolower(trim($_SESSION['jabatan'] ?? ($jabatan ?? '')));
+    $user_bagian = strtolower(trim($_SESSION['bagian'] ?? ($bagian ?? '')));
+    $user_name = strtolower(trim($_SESSION['username'] ?? ($username ?? '')));
 
-    // Admin HRD atau Direktur Operasional bukan target data-karyawan
-    if (isAdminHRD() || isDirekturOperasional()) {
+    // Admin HRD, Administrator level 99, Super Sales, atau Direktur Operasional bukan target data-karyawan
+    if (isAdminHRD() || isDirekturOperasional() || $level == 99 || strpos($user_jabatan, 'super sales') !== false || $user_name === 'supersales') {
         return false;
     }
 
@@ -121,19 +127,34 @@ function isDirekturKeDataKaryawan() {
         return true;
     }
 
-    // Cek jabatan direktur 1, direktur 2, direktur 3, direktur1, direktur2, direktur3, atau Direktur Utama
+    // Cek jabatan/bagian direktur 1, direktur 2, direktur 3, Direktur Utama, atau jabatan Direktur
     if (preg_match('/direktur\s*[123]/i', $user_jabatan) ||
         strpos($user_jabatan, 'direktur utama') !== false ||
-        strpos($user_jabatan, 'direkturutama') !== false) {
+        strpos($user_jabatan, 'direkturutama') !== false ||
+        strpos($user_jabatan, 'direktur') !== false ||
+        strpos($user_bagian, 'direktur') !== false) {
         return true;
     }
 
-    // Level >= 5 (Direktur/Wadir) selain Direktur Operasional
-    if ($level >= 5 || isDirekturOrHigher()) {
+    // Level 5/6 (Direktur/Wadir) selain pengecualian di atas
+    if ($level == 5 || $level == 6) {
         return true;
     }
 
     return false;
+}
+
+/**
+ * Dapatkan URL dashboard utama sesuai role user yang sedang login
+ */
+function getDashboardUrl() {
+    if (isAdminHRD()) {
+        return 'dashboard-adminhrd';
+    }
+    if (isDirekturKeDataKaryawan()) {
+        return 'data-karyawan';
+    }
+    return 'dashboard-utama';
 }
 
 /**

@@ -21,11 +21,39 @@ if ($user_data['level'] != 7) {
     exit();
 }
 
-// Ambil semua data user
+// Ambil semua data user dan pisahkan berdasarkan status aktif / nonaktif
 $sql_users = "SELECT * FROM tb_users
               WHERE username != 'itboy'
               ORDER BY nama_lngkp ASC";
 $result_users = mysqli_query($conn, $sql_users);
+
+$users_aktif = [];
+$users_nonaktif = [];
+$all_users = [];
+if ($result_users) {
+    while ($row = mysqli_fetch_assoc($result_users)) {
+        $is_nonaktif = (($row['status_karyawan'] ?? '') === 'NONAKTIF') || (isset($row['status']) && (string)$row['status'] === '0' && empty($row['status_karyawan']));
+        if ($is_nonaktif) {
+            $users_nonaktif[] = $row;
+        } else {
+            $users_aktif[] = $row;
+        }
+        $all_users[] = $row;
+    }
+}
+
+function getLevelNameLabel($level) {
+    switch((int)$level) {
+        case 1: return 'Karyawan';
+        case 2: return 'Koordinator';
+        case 3: return 'Manager';
+        case 4: return 'Kadep';
+        case 5: return 'Direktur';
+        case 6: return 'Wadir Utama';
+        case 7: return 'Admin HRD';
+        default: return 'Unknown';
+    }
+}
 
 // Handle Delete
 if (isset($_GET['delete'])) {
@@ -209,18 +237,18 @@ $penilai = is_array($_POST['penilai']) ? mysqli_real_escape_string($conn, $_POST
                         </div>
                     </div>
 
-                    <!-- Tombol Tambah User -->
-                    <div class="mb-3 d-flex justify-content-between align-items-center">
-                        <div class="d-flex gap-2">
+                    <!-- Filter & Tombol Tambah User -->
+                    <div class="mb-3 d-flex flex-wrap justify-content-between align-items-center gap-2">
+                        <div class="d-flex flex-wrap gap-2">
                             <!-- Filter Departemen -->
                             <select id="filterDepartemen" class="form-select form-select-sm" style="width: auto;">
                                 <option value="">Semua Departemen</option>
                                 <?php
                                 // Ambil list departemen
-                                $sql_dept = "SELECT DISTINCT departement FROM tb_users WHERE username != 'itboy' ORDER BY departement ASC";
+                                $sql_dept = "SELECT DISTINCT departement FROM tb_users WHERE username != 'itboy' AND departement IS NOT NULL AND departement != '' ORDER BY departement ASC";
                                 $result_dept = mysqli_query($conn, $sql_dept);
                                 while($dept = mysqli_fetch_assoc($result_dept)) {
-                                    echo "<option value='".$dept['departement']."'>".$dept['departement']."</option>";
+                                    echo "<option value='".htmlspecialchars($dept['departement'], ENT_QUOTES)."'>".htmlspecialchars($dept['departement'])."</option>";
                                 }
                                 ?>
                             </select>
@@ -236,13 +264,6 @@ $penilai = is_array($_POST['penilai']) ? mysqli_real_escape_string($conn, $_POST
                                 <option value="Driver">Driver</option>
                             </select>
                             
-                            <!-- Filter Status Karyawan -->
-                            <select id="filterStatus" class="form-select form-select-sm" style="width: auto;">
-                                <option value="">Semua Status</option>
-                                <option value="AKTIF">AKTIF</option>
-                                <option value="NONAKTIF">NON AKTIF</option>
-                            </select>
-                            
                             <!-- Tombol Reset Filter -->
                             <button id="resetFilter" class="btn btn-secondary btn-sm">
                                 <i class="bi bi-arrow-clockwise"></i> Reset
@@ -254,235 +275,318 @@ $penilai = is_array($_POST['penilai']) ? mysqli_real_escape_string($conn, $_POST
                         </button>
                     </div>
                     
-                    <!-- Table -->
+                    <!-- Tabs Karyawan Aktif & Non Aktif -->
                     <div class="row">
                         <div class="col-12">
                             <div class="card shadow-sm border-0">
+                                <div class="card-header bg-white border-bottom pt-3 pb-0">
+                                    <ul class="nav nav-tabs card-header-tabs" id="userStatusTabs" role="tablist">
+                                        <li class="nav-item" role="presentation">
+                                            <button class="nav-link active fw-semibold text-success" id="tab-aktif-btn"
+                                                    data-bs-toggle="tab" data-bs-target="#pane-aktif" type="button" role="tab"
+                                                    aria-controls="pane-aktif" aria-selected="true">
+                                                <i class="bi bi-person-check-fill me-1"></i>Karyawan Aktif
+                                                <span class="badge bg-success ms-1"><?= count($users_aktif) ?></span>
+                                            </button>
+                                        </li>
+                                        <li class="nav-item" role="presentation">
+                                            <button class="nav-link fw-semibold text-danger" id="tab-nonaktif-btn"
+                                                    data-bs-toggle="tab" data-bs-target="#pane-nonaktif" type="button" role="tab"
+                                                    aria-controls="pane-nonaktif" aria-selected="false">
+                                                <i class="bi bi-person-x-fill me-1"></i>Karyawan Non Aktif
+                                                <span class="badge bg-danger ms-1"><?= count($users_nonaktif) ?></span>
+                                            </button>
+                                        </li>
+                                    </ul>
+                                </div>
                                 <div class="card-body">
-                                    <div class="table-responsive">
-                                        <table id="datatablenya" class="table table-hover table-bordered">
-                                            <thead class="table-dark">
-                                                <tr>
-                                                    <th width="3%"><center>No</center></th>
-                                                    <th><center>Username</center></th>
-                                                    <th><center>Nama Lengkap</center></th>
-                                                    <th><center>NIK</center></th>
-                                                    <th><center>Bagian</center></th>
-                                                    <th><center>Departement</center></th>
-                                                    <th><center>Jabatan</center></th>
-                                                    <th><center>Level</center></th>
-                                                    <th width="8%"><center>Status</center></th>
-                                                    <th width="10%"><center>Aksi</center></th>
-                                                </tr>
-                                            </thead>
-                                            <tbody>
-                                                <?php 
-                                                $no = 1;
-                                                while ($user = mysqli_fetch_assoc($result_users)) { 
-                                                    // Tampilkan nama level
-                                                    $level_name = '';
-                                                    switch($user['level']) {
-                                                        case 1: $level_name = 'Karyawan'; break;
-                                                        case 2: $level_name = 'Koordinator'; break;
-                                                        case 3: $level_name = 'Manager'; break;
-                                                        case 4: $level_name = 'Kadep'; break;
-                                                        case 5: $level_name = 'Direktur'; break;
-                                                        case 6: $level_name = 'Admin HRD'; break;
-                                                        default: $level_name = 'Unknown';
-                                                    }
-                                                    $user_status = ($user['status_karyawan'] ?? 'AKTIF') === 'NONAKTIF' ? 'NONAKTIF' : 'AKTIF';
-                                                ?>
-                                                <tr>
-                                                    <td><center><?= $no++ ?></center></td>
-                                                    <td><?= $user['username'] ?></td>
-                                                    <td><?= $user['nama_lngkp'] ?></td>
-                                                    <td><?= $user['nik'] ?></td>
-                                                    <td><?= $user['bagian'] ?></td>
-                                                    <td data-search="<?= htmlspecialchars($user['departement']) ?>"><?= $user['departement'] ?></td>
-                                                    <td><?= $user['jabatan'] ?></td>
-                                                    <td><center><span class="badge bg-primary"><?= $level_name ?></span></center></td>
-                                                    <td data-search="<?= $user_status ?>">
-                                                        <center>
-                                                            <?php if ($user_status === 'AKTIF') { ?>
-                                                                <span class="badge bg-success"><i class="bi bi-check-circle me-1"></i>AKTIF</span>
-                                                            <?php } else { ?>
-                                                                <span class="badge bg-danger"><i class="bi bi-x-circle me-1"></i>NON AKTIF</span>
-                                                            <?php } ?>
-                                                        </center>
-                                                    </td>
-                                                    <td>
-                                                        <center>
-                                                            <button class="btn btn-sm btn-warning" 
-                                                                    data-bs-toggle="modal" 
-                                                                    data-bs-target="#editModal<?= $user['id'] ?>"
-                                                                    title="Edit Data">
-                                                                <i class="bi bi-pencil"></i>
-                                                            </button>
-                                                            
-                                                            <button class="btn btn-sm btn-info" 
-                                                                    data-bs-toggle="modal" 
-                                                                    data-bs-target="#editPasswordModal<?= $user['id'] ?>"
-                                                                    title="Edit Password">
-                                                                <i class="bi bi-key"></i>
-                                                            </button>
-                                                            
-                                                            <a href="?delete=<?= $user['id'] ?>" 
-                                                            class="btn btn-sm btn-danger"
-                                                            onclick="return confirm('Yakin ingin menghapus user ini?')"
-                                                            title="Hapus User">
-                                                                <i class="bi bi-trash"></i>
-                                                            </a>
-                                                        </center>
-                                                    </td>
-                                                </tr>
-                                                
-                                                <!-- Modal Edit - Ganti bagian modal di dalam while loop -->
-                                                <div class="modal fade" id="editModal<?= $user['id'] ?>" tabindex="-1">
-                                                    <div class="modal-dialog modal-lg">
-                                                        <div class="modal-content">
-                                                            <div class="modal-header">
-                                                                <h5 class="modal-title fw-bold">Edit Data User</h5>
-                                                                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
-                                                            </div>
-                                                            <form method="POST">
-                                                                <div class="modal-body">
-                                                                    <input type="hidden" name="id_user" value="<?= $user['id'] ?>">
+                                    <div class="tab-content" id="userStatusTabContent">
+                                        <!-- TAB KARYAWAN AKTIF -->
+                                        <div class="tab-pane fade show active" id="pane-aktif" role="tabpanel" aria-labelledby="tab-aktif-btn">
+                                            <div class="table-responsive">
+                                                <table id="datatableAktif" class="table table-hover table-bordered w-100">
+                                                    <thead class="table-dark">
+                                                        <tr>
+                                                            <th width="3%"><center>No</center></th>
+                                                            <th><center>Username</center></th>
+                                                            <th><center>Nama Lengkap</center></th>
+                                                            <th><center>NIK</center></th>
+                                                            <th><center>Bagian</center></th>
+                                                            <th><center>Departement</center></th>
+                                                            <th><center>Jabatan</center></th>
+                                                            <th><center>Level</center></th>
+                                                            <th width="8%"><center>Status</center></th>
+                                                            <th width="10%"><center>Aksi</center></th>
+                                                        </tr>
+                                                    </thead>
+                                                    <tbody>
+                                                        <?php 
+                                                        $no_aktif = 1;
+                                                        foreach ($users_aktif as $user) { 
+                                                            $level_name = getLevelNameLabel($user['level']);
+                                                        ?>
+                                                        <tr>
+                                                            <td><center><?= $no_aktif++ ?></center></td>
+                                                            <td><?= htmlspecialchars($user['username']) ?></td>
+                                                            <td><?= htmlspecialchars($user['nama_lngkp']) ?></td>
+                                                            <td><?= htmlspecialchars($user['nik']) ?></td>
+                                                            <td><?= htmlspecialchars($user['bagian']) ?></td>
+                                                            <td data-search="<?= htmlspecialchars($user['departement']) ?>"><?= htmlspecialchars($user['departement']) ?></td>
+                                                            <td><?= htmlspecialchars($user['jabatan']) ?></td>
+                                                            <td><center><span class="badge bg-primary"><?= $level_name ?></span></center></td>
+                                                            <td>
+                                                                <center>
+                                                                    <span class="badge bg-success"><i class="bi bi-check-circle me-1"></i>AKTIF</span>
+                                                                </center>
+                                                            </td>
+                                                            <td>
+                                                                <center>
+                                                                    <button class="btn btn-sm btn-warning" 
+                                                                            data-bs-toggle="modal" 
+                                                                            data-bs-target="#editModal<?= $user['id'] ?>"
+                                                                            title="Edit Data">
+                                                                        <i class="bi bi-pencil"></i>
+                                                                    </button>
                                                                     
-                                                                    <div class="alert alert-info">
-                                                                        <i class="bi bi-info-circle me-2"></i>
-                                                                        <strong>Perhatian:</strong> Level akan otomatis berubah sesuai jabatan yang dipilih
-                                                                    </div>
+                                                                    <button class="btn btn-sm btn-info" 
+                                                                            data-bs-toggle="modal" 
+                                                                            data-bs-target="#editPasswordModal<?= $user['id'] ?>"
+                                                                            title="Edit Password">
+                                                                        <i class="bi bi-key"></i>
+                                                                    </button>
                                                                     
-                                                                    <div class="row">
-                                                                        <div class="col-md-6 mb-3">
-                                                                            <label class="form-label">Username</label>
-                                                                            <input type="text" class="form-control" name="username" 
-                                                                                value="<?= $user['username'] ?>" required>
-                                                                        </div>
-                                                                        <div class="col-md-6 mb-3">
-                                                                            <label class="form-label">Nama Lengkap</label>
-                                                                            <input type="text" class="form-control" name="nama_lengkap" 
-                                                                                value="<?= $user['nama_lngkp'] ?>" required>
-                                                                        </div>
-                                                                        <div class="col-md-6 mb-3">
-                                                                            <label class="form-label">NIK</label>
-                                                                            <input type="text" class="form-control" name="nik" 
-                                                                                value="<?= $user['nik'] ?>" required>
-                                                                        </div>
-                                                                        <div class="col-md-6 mb-3">
-                                                                            <label class="form-label">Bagian</label>
-                                                                            <input type="text" class="form-control" name="bagian" 
-                                                                                value="<?= $user['bagian'] ?>" required>
-                                                                        </div>
-                                                                        <div class="col-md-6 mb-3">
-                                                                            <label class="form-label">Departement <span class="text-danger">*</span></label>
-                                                                            <select class="form-select departemen-edit" name="departement" 
-                                                                                    data-user-id="<?= $user['id'] ?>" required>
-                                                                                <option value="">Pilih Departemen</option>
-                                                                                <option value="KEUANGAN & SALES" <?= $user['departement'] == 'KEUANGAN & SALES' ? 'selected' : '' ?>>KEUANGAN & SALES</option>
-                                                                                <option value="PURCHASING" <?= $user['departement'] == 'PURCHASING' ? 'selected' : '' ?>>PURCHASING</option>
-                                                                                <option value="IT" <?= $user['departement'] == 'IT' ? 'selected' : '' ?>>IT</option>
-                                                                                <option value="HRD" <?= $user['departement'] == 'HRD' ? 'selected' : '' ?>>HRD</option>
-                                                                                <option value="LOGISTIC" <?= $user['departement'] == 'LOGISTIC' ? 'selected' : '' ?>>LOGISTIC</option>
-                                                                                <option value="GA" <?= $user['departement'] == 'GA' ? 'selected' : '' ?>>GA</option>
-                                                                                <option value="UNIT BISNIS" <?= $user['departement'] == 'UNIT BISNIS' ? 'selected' : '' ?>>UNIT BISNIS</option>
-                                                                            </select>
-                                                                        </div>
-                                                                        <div class="col-md-6 mb-3">
-                                                                            <label class="form-label">Jabatan <span class="text-danger">*</span></label>
-                                                                            <select class="form-select jabatan-edit" name="jabatan" 
-                                                                                    data-user-id="<?= $user['id'] ?>" required>
-                                                                                <option value="">-- Pilih Jabatan --</option>
-                                                                                <option value="Karyawan" <?= $user['jabatan'] == 'Karyawan' ? 'selected' : '' ?>>Karyawan (Level 1)</option>
-                                                                                <option value="Koordinator" <?= $user['jabatan'] == 'Koordinator' ? 'selected' : '' ?>>Koordinator (Level 2)</option>
-                                                                                <option value="Manager" <?= $user['jabatan'] == 'Manager' ? 'selected' : '' ?>>Manager (Level 3)</option>
-                                                                                <option value="Kadep" <?= $user['jabatan'] == 'Kadep' ? 'selected' : '' ?>>Kadep (Level 4)</option>
-                                                                                <option value="Direktur" <?= $user['jabatan'] == 'Direktur' ? 'selected' : '' ?>>Direktur (Level 5)</option>
-                                                                            </select>
-                                                                            <small class="text-muted">Level akan otomatis disesuaikan dengan jabatan</small>
-                                                                        </div>
-                                                                        <div class="col-md-6 mb-3">
-                                                                            <label class="form-label">Atasan <span class="text-danger">*</span></label>
-                                                                            <input type="text" class="form-control" name="atasan" 
-                                                                                id="atasan_edit_<?= $user['id'] ?>"
-                                                                                value="<?= $user['atasan'] ?>" 
-                                                                                placeholder="Masukkan nama atasan" required>
-                                                                        </div>
-                                                                        <div class="col-md-6 mb-3">
-                                                                            <label class="form-label">Penilai</label>
-                                                                            <input type="text" class="form-control" name="penilai" 
-                                                                                value="<?= $user['penilai'] ?>" required>
-                                                                        </div>
-                                                                        <div class="col-md-6 mb-3">
-                                                                            <label class="form-label">Status Karyawan <span class="text-danger">*</span></label>
-                                                                            <select class="form-select" name="status_karyawan" required>
-                                                                                <option value="AKTIF" <?= (($user['status_karyawan'] ?? 'AKTIF') === 'AKTIF') ? 'selected' : '' ?>>AKTIF</option>
-                                                                                <option value="NONAKTIF" <?= (($user['status_karyawan'] ?? '') === 'NONAKTIF') ? 'selected' : '' ?>>NON AKTIF</option>
-                                                                            </select>
-                                                                        </div>
-                                                                    </div>
-                                                                </div>
-                                                                <div class="modal-footer">
-                                                                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Batal</button>
-                                                                    <button type="submit" name="edit_user" class="btn btn-primary">Simpan</button>
-                                                                </div>
-                                                            </form>
-                                                        </div>
-                                                    </div>
-                                                </div>
+                                                                    <a href="?delete=<?= $user['id'] ?>" 
+                                                                    class="btn btn-sm btn-danger"
+                                                                    onclick="return confirm('Yakin ingin menghapus user ini?')"
+                                                                    title="Hapus User">
+                                                                        <i class="bi bi-trash"></i>
+                                                                    </a>
+                                                                </center>
+                                                            </td>
+                                                        </tr>
+                                                        <?php } ?>
+                                                    </tbody>
+                                                </table>
+                                            </div>
+                                        </div>
 
-                                                <!-- Modal Edit Password -->
-                                                <div class="modal fade" id="editPasswordModal<?= $user['id'] ?>" tabindex="-1">
-                                                    <div class="modal-dialog">
-                                                        <div class="modal-content">
-                                                            <div class="modal-header bg-warning text-white">
-                                                                <h5 class="modal-title fw-bold">
-                                                                    <i class="bi bi-key-fill me-2"></i>Edit Password
-                                                                </h5>
-                                                                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
-                                                            </div>
-                                                            <form method="POST">
-                                                                <div class="modal-body">
-                                                                    <input type="hidden" name="id_user_pass" value="<?= $user['id'] ?>">
-                                                                    
-                                                                    <div class="alert alert-info">
-                                                                        <i class="bi bi-info-circle me-2"></i>
-                                                                        Edit password untuk: <strong><?= $user['nama_lngkp'] ?></strong>
-                                                                    </div>
-                                                                    
-                                                                    <div class="mb-3">
-                                                                        <label class="form-label">Password Baru</label>
-                                                                        <input type="password" class="form-control" name="new_password" 
-                                                                            placeholder="Masukkan password baru" required>
-                                                                    </div>
-                                                                    
-                                                                    <div class="mb-3">
-                                                                        <label class="form-label">Konfirmasi Password</label>
-                                                                        <input type="password" class="form-control" name="confirm_password" 
-                                                                            placeholder="Ulangi password baru" required>
-                                                                    </div>
-                                                                </div>
-                                                                <div class="modal-footer">
-                                                                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">
-                                                                        <i class="bi bi-x-circle me-1"></i>Batal
+                                        <!-- TAB KARYAWAN NON AKTIF -->
+                                        <div class="tab-pane fade" id="pane-nonaktif" role="tabpanel" aria-labelledby="tab-nonaktif-btn">
+                                            <div class="table-responsive">
+                                                <table id="datatableNonAktif" class="table table-hover table-bordered w-100">
+                                                    <thead class="table-dark">
+                                                        <tr>
+                                                            <th width="3%"><center>No</center></th>
+                                                            <th><center>Username</center></th>
+                                                            <th><center>Nama Lengkap</center></th>
+                                                            <th><center>NIK</center></th>
+                                                            <th><center>Bagian</center></th>
+                                                            <th><center>Departement</center></th>
+                                                            <th><center>Jabatan</center></th>
+                                                            <th><center>Level</center></th>
+                                                            <th width="8%"><center>Status</center></th>
+                                                            <th width="10%"><center>Aksi</center></th>
+                                                        </tr>
+                                                    </thead>
+                                                    <tbody>
+                                                        <?php 
+                                                        $no_nonaktif = 1;
+                                                        foreach ($users_nonaktif as $user) { 
+                                                            $level_name = getLevelNameLabel($user['level']);
+                                                        ?>
+                                                        <tr>
+                                                            <td><center><?= $no_nonaktif++ ?></center></td>
+                                                            <td><?= htmlspecialchars($user['username']) ?></td>
+                                                            <td><?= htmlspecialchars($user['nama_lngkp']) ?></td>
+                                                            <td><?= htmlspecialchars($user['nik']) ?></td>
+                                                            <td><?= htmlspecialchars($user['bagian']) ?></td>
+                                                            <td data-search="<?= htmlspecialchars($user['departement']) ?>"><?= htmlspecialchars($user['departement']) ?></td>
+                                                            <td><?= htmlspecialchars($user['jabatan']) ?></td>
+                                                            <td><center><span class="badge bg-primary"><?= $level_name ?></span></center></td>
+                                                            <td>
+                                                                <center>
+                                                                    <span class="badge bg-danger"><i class="bi bi-x-circle me-1"></i>NON AKTIF</span>
+                                                                </center>
+                                                            </td>
+                                                            <td>
+                                                                <center>
+                                                                    <button class="btn btn-sm btn-warning" 
+                                                                            data-bs-toggle="modal" 
+                                                                            data-bs-target="#editModal<?= $user['id'] ?>"
+                                                                            title="Edit Data">
+                                                                        <i class="bi bi-pencil"></i>
                                                                     </button>
-                                                                    <button type="submit" name="edit_password" class="btn btn-warning">
-                                                                        <i class="bi bi-save me-1"></i>Simpan Password
+                                                                    
+                                                                    <button class="btn btn-sm btn-info" 
+                                                                            data-bs-toggle="modal" 
+                                                                            data-bs-target="#editPasswordModal<?= $user['id'] ?>"
+                                                                            title="Edit Password">
+                                                                        <i class="bi bi-key"></i>
                                                                     </button>
-                                                                </div>
-                                                            </form>
-                                                        </div>
-                                                    </div>
-                                                </div>
-                                                
-                                                <?php } ?>
-                                            </tbody>
-                                        </table>
+                                                                    
+                                                                    <a href="?delete=<?= $user['id'] ?>" 
+                                                                    class="btn btn-sm btn-danger"
+                                                                    onclick="return confirm('Yakin ingin menghapus user ini?')"
+                                                                    title="Hapus User">
+                                                                        <i class="bi bi-trash"></i>
+                                                                    </a>
+                                                                </center>
+                                                            </td>
+                                                        </tr>
+                                                        <?php } ?>
+                                                    </tbody>
+                                                </table>
+                                            </div>
+                                        </div>
                                     </div>
                                 </div>
                             </div>
                         </div>
                     </div>
+
+                    <!-- Modals Edit Data & Edit Password (dirender di luar tabel agar valid HTML & berfungsi di semua halaman DataTables) -->
+                    <?php foreach ($all_users as $user) { ?>
+                    <!-- Modal Edit -->
+                    <div class="modal fade" id="editModal<?= $user['id'] ?>" tabindex="-1">
+                        <div class="modal-dialog modal-lg">
+                            <div class="modal-content">
+                                <div class="modal-header">
+                                    <h5 class="modal-title fw-bold">Edit Data User</h5>
+                                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                                </div>
+                                <form method="POST">
+                                    <div class="modal-body">
+                                        <input type="hidden" name="id_user" value="<?= $user['id'] ?>">
+                                        
+                                        <div class="alert alert-info">
+                                            <i class="bi bi-info-circle me-2"></i>
+                                            <strong>Perhatian:</strong> Level akan otomatis berubah sesuai jabatan yang dipilih
+                                        </div>
+                                        
+                                        <div class="row">
+                                            <div class="col-md-6 mb-3">
+                                                <label class="form-label">Username</label>
+                                                <input type="text" class="form-control" name="username" 
+                                                    value="<?= htmlspecialchars($user['username']) ?>" required>
+                                            </div>
+                                            <div class="col-md-6 mb-3">
+                                                <label class="form-label">Nama Lengkap</label>
+                                                <input type="text" class="form-control" name="nama_lengkap" 
+                                                    value="<?= htmlspecialchars($user['nama_lngkp']) ?>" required>
+                                            </div>
+                                            <div class="col-md-6 mb-3">
+                                                <label class="form-label">NIK</label>
+                                                <input type="text" class="form-control" name="nik" 
+                                                    value="<?= htmlspecialchars($user['nik']) ?>" required>
+                                            </div>
+                                            <div class="col-md-6 mb-3">
+                                                <label class="form-label">Bagian</label>
+                                                <input type="text" class="form-control" name="bagian" 
+                                                    value="<?= htmlspecialchars($user['bagian']) ?>" required>
+                                            </div>
+                                            <div class="col-md-6 mb-3">
+                                                <label class="form-label">Departement <span class="text-danger">*</span></label>
+                                                <select class="form-select departemen-edit" name="departement" 
+                                                        data-user-id="<?= $user['id'] ?>" required>
+                                                    <option value="">Pilih Departemen</option>
+                                                    <?php $deptTrimmed = trim($user['departement'] ?? ''); ?>
+                                                    <option value="KEUANGAN & SALES" <?= $deptTrimmed == 'KEUANGAN & SALES' ? 'selected' : '' ?>>KEUANGAN & SALES</option>
+                                                    <option value="PURCHASING" <?= $deptTrimmed == 'PURCHASING' ? 'selected' : '' ?>>PURCHASING</option>
+                                                    <option value="IT" <?= $deptTrimmed == 'IT' ? 'selected' : '' ?>>IT</option>
+                                                    <option value="HRD" <?= $deptTrimmed == 'HRD' ? 'selected' : '' ?>>HRD</option>
+                                                    <option value="LOGISTIC" <?= $deptTrimmed == 'LOGISTIC' ? 'selected' : '' ?>>LOGISTIC</option>
+                                                    <option value="GA" <?= $deptTrimmed == 'GA' ? 'selected' : '' ?>>GA</option>
+                                                    <option value="UNIT BISNIS" <?= $deptTrimmed == 'UNIT BISNIS' ? 'selected' : '' ?>>UNIT BISNIS</option>
+                                                </select>
+                                            </div>
+                                            <div class="col-md-6 mb-3">
+                                                <label class="form-label">Jabatan <span class="text-danger">*</span></label>
+                                                <select class="form-select jabatan-edit" name="jabatan" 
+                                                        data-user-id="<?= $user['id'] ?>" required>
+                                                    <option value="">-- Pilih Jabatan --</option>
+                                                    <option value="Karyawan" <?= $user['jabatan'] == 'Karyawan' ? 'selected' : '' ?>>Karyawan (Level 1)</option>
+                                                    <option value="Koordinator" <?= $user['jabatan'] == 'Koordinator' ? 'selected' : '' ?>>Koordinator (Level 2)</option>
+                                                    <option value="Manager" <?= $user['jabatan'] == 'Manager' ? 'selected' : '' ?>>Manager (Level 3)</option>
+                                                    <option value="Kadep" <?= $user['jabatan'] == 'Kadep' ? 'selected' : '' ?>>Kadep (Level 4)</option>
+                                                    <option value="Direktur" <?= $user['jabatan'] == 'Direktur' ? 'selected' : '' ?>>Direktur (Level 5)</option>
+                                                </select>
+                                                <small class="text-muted">Level akan otomatis disesuaikan dengan jabatan</small>
+                                            </div>
+                                            <div class="col-md-6 mb-3">
+                                                <label class="form-label">Atasan <span class="text-danger">*</span></label>
+                                                <input type="text" class="form-control" name="atasan" 
+                                                    id="atasan_edit_<?= $user['id'] ?>"
+                                                    value="<?= htmlspecialchars($user['atasan']) ?>" 
+                                                    placeholder="Masukkan nama atasan" required>
+                                            </div>
+                                            <div class="col-md-6 mb-3">
+                                                <label class="form-label">Penilai</label>
+                                                <input type="text" class="form-control" name="penilai" 
+                                                    value="<?= htmlspecialchars($user['penilai']) ?>" required>
+                                            </div>
+                                            <div class="col-md-6 mb-3">
+                                                <label class="form-label">Status Karyawan <span class="text-danger">*</span></label>
+                                                <select class="form-select" name="status_karyawan" required>
+                                                    <?php $isUserNonAktif = (($user['status_karyawan'] ?? '') === 'NONAKTIF') || (isset($user['status']) && (string)$user['status'] === '0' && empty($user['status_karyawan'])); ?>
+                                                    <option value="AKTIF" <?= !$isUserNonAktif ? 'selected' : '' ?>>AKTIF</option>
+                                                    <option value="NONAKTIF" <?= $isUserNonAktif ? 'selected' : '' ?>>NON AKTIF</option>
+                                                </select>
+                                            </div>
+                                        </div>
+                                    </div>
+                                    <div class="modal-footer">
+                                        <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Batal</button>
+                                        <button type="submit" name="edit_user" class="btn btn-primary">Simpan</button>
+                                    </div>
+                                </form>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Modal Edit Password -->
+                    <div class="modal fade" id="editPasswordModal<?= $user['id'] ?>" tabindex="-1">
+                        <div class="modal-dialog">
+                            <div class="modal-content">
+                                <div class="modal-header bg-warning text-white">
+                                    <h5 class="modal-title fw-bold">
+                                        <i class="bi bi-key-fill me-2"></i>Edit Password
+                                    </h5>
+                                    <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+                                </div>
+                                <form method="POST">
+                                    <div class="modal-body">
+                                        <input type="hidden" name="id_user_pass" value="<?= $user['id'] ?>">
+                                        
+                                        <div class="alert alert-info">
+                                            <i class="bi bi-info-circle me-2"></i>
+                                            Edit password untuk: <strong><?= htmlspecialchars($user['nama_lngkp']) ?></strong>
+                                        </div>
+                                        
+                                        <div class="mb-3">
+                                            <label class="form-label">Password Baru</label>
+                                            <input type="password" class="form-control" name="new_password" 
+                                                placeholder="Masukkan password baru" required>
+                                        </div>
+                                        
+                                        <div class="mb-3">
+                                            <label class="form-label">Konfirmasi Password</label>
+                                            <input type="password" class="form-control" name="confirm_password" 
+                                                placeholder="Ulangi password baru" required>
+                                        </div>
+                                    </div>
+                                    <div class="modal-footer">
+                                        <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">
+                                            <i class="bi bi-x-circle me-1"></i>Batal
+                                        </button>
+                                        <button type="submit" name="edit_password" class="btn btn-warning">
+                                            <i class="bi bi-save me-1"></i>Simpan Password
+                                        </button>
+                                    </div>
+                                </form>
+                            </div>
+                        </div>
+                    </div>
+                    <?php } ?>
 
                 </div>
             </div>
@@ -490,12 +594,9 @@ $penilai = is_array($_POST['penilai']) ? mysqli_real_escape_string($conn, $_POST
 
         <?php include("pages/part/p_footer.php"); ?>
         <?php include("pages/adminhrd/register-adminhrd.php"); ?>
-    </div>
+
     <!-- jQuery harus dimuat pertama -->
     <script src="https://cdn.jsdelivr.net/npm/jquery@3.6.0/dist/jquery.min.js"></script>
-
-    <!-- Bootstrap Bundle -->
-    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.1.3/dist/js/bootstrap.bundle.min.js"></script>
 
     <!-- DataTables JS -->
     <script src="https://cdn.datatables.net/1.13.6/js/jquery.dataTables.min.js"></script>
@@ -505,8 +606,7 @@ $penilai = is_array($_POST['penilai']) ? mysqli_real_escape_string($conn, $_POST
 
     <script>
         $(document).ready(function() {
-            // Initialize DataTable
-            var table = $('#datatablenya').DataTable({
+            var dtOptions = {
                 "responsive": true,
                 "language": {
                     "search": "Cari:",
@@ -527,36 +627,41 @@ $penilai = is_array($_POST['penilai']) ? mysqli_real_escape_string($conn, $_POST
                 "columnDefs": [
                     { "orderable": false, "targets": 9 } // Kolom aksi tidak bisa diurutkan
                 ]
-            });
-            
-            $('#filterDepartemen').on('change', function() {
-                var dept = $(this).val();
-                if (dept) {
-                    var escapedDept = $.fn.dataTable.util.escapeRegex(dept);
-                    table.column(5).search('^' + escapedDept + '$', true, false).draw();
-                } else {
-                    table.column(5).search('', false, false).draw();
-                }
+            };
+
+            // Initialize DataTables untuk kedua tab
+            var tableAktif = $('#datatableAktif').DataTable(dtOptions);
+            var tableNonAktif = $('#datatableNonAktif').DataTable(dtOptions);
+
+            // Adjust kolom DataTable saat pindah tab agar layout responsive rapi
+            $('button[data-bs-toggle="tab"]').on('shown.bs.tab', function () {
+                tableAktif.columns.adjust().responsive.recalc();
+                tableNonAktif.columns.adjust().responsive.recalc();
             });
 
-            // Filter Jabatan
-            $('#filterJabatan').on('change', function() {
-                var jabatan = $(this).val();
-                table.column(6).search(jabatan ? '^' + $.fn.dataTable.util.escapeRegex(jabatan) + '$' : '', true, false).draw();
-            });
+            function applyFilters() {
+                var dept = $('#filterDepartemen').val();
+                var jabatan = $('#filterJabatan').val();
 
-            // Filter Status
-            $('#filterStatus').on('change', function() {
-                var status = $(this).val();
-                table.column(8).search(status ? '^' + $.fn.dataTable.util.escapeRegex(status) + '$' : '', true, false).draw();
-            });
-            
+                var deptRegex = dept ? '^' + $.fn.dataTable.util.escapeRegex(dept) + '$' : '';
+                var jabatanRegex = jabatan ? '^' + $.fn.dataTable.util.escapeRegex(jabatan) + '$' : '';
+
+                [tableAktif, tableNonAktif].forEach(function(tbl) {
+                    tbl.column(5).search(deptRegex, true, false);
+                    tbl.column(6).search(jabatanRegex, true, false);
+                    tbl.draw();
+                });
+            }
+
+            $('#filterDepartemen, #filterJabatan').on('change', applyFilters);
+
             // Reset Filter
             $('#resetFilter').on('click', function() {
                 $('#filterDepartemen').val('');
                 $('#filterJabatan').val('');
-                $('#filterStatus').val('');
-                table.search('').columns().search('').draw();
+                [tableAktif, tableNonAktif].forEach(function(tbl) {
+                    tbl.search('').columns().search('').draw();
+                });
             });
         });
     </script>

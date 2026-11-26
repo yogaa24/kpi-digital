@@ -69,7 +69,8 @@ $user_data = mysqli_fetch_assoc($result_user);
                                             <p class="mb-0 opacity-90">Manage your profile and security settings</p>
                                         </div>
                                         <div>
-                                            <a href="dashboard-utama" class="btn btn-light">
+                                            <?php require_once 'helper/checkAdmin.php'; ?>
+                                            <a href="<?= getDashboardUrl() ?>" class="btn btn-light">
                                                 <i class="bi bi-arrow-left me-1"></i>Back to Dashboard
                                             </a>
                                         </div>
