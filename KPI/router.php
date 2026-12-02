@@ -2,6 +2,10 @@
 // Central route map for legacy flat URLs.
 $routes = [
     'index' => 'index.php',
+    'sso/login' => 'index.php',
+    'auth/sso' => 'index.php',
+    'auth/sso/callback' => 'index.php',
+    'auth/sso/index' => 'index.php',
 
     'adminhrd' => 'app/adminhrd/adminhrd.php',
     'archive-adminhrd' => 'app/adminhrd/archive-adminhrd.php',
@@ -73,6 +77,12 @@ $routes = [
 ];
 
 $page = isset($_GET['page']) ? trim($_GET['page'], '/') : '';
+
+if ($page === 'sso/login' || $page === 'auth/sso' || $page === 'auth/sso/callback' || $page === 'auth/sso/index') {
+    $_GET['sso'] = ($page === 'auth/sso/callback' || $page === 'auth/sso/index') ? 'callback' : 'start';
+    require __DIR__ . '/index.php';
+    exit;
+}
 
 if (!isset($routes[$page])) {
     http_response_code(404);

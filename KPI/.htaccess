@@ -3,6 +3,12 @@ RewriteEngine on
 
 RewriteRule ^$ index.php [L]
 
+# Portal SSO endpoints use two path segments.
+RewriteRule ^sso/login/?$ router.php?page=sso/login [L,QSA]
+RewriteRule ^auth/sso/?$ router.php?page=auth/sso [L,QSA]
+RewriteRule ^auth/sso/callback/?$ router.php?page=auth/sso/callback [L,QSA]
+RewriteRule ^auth/sso/index/?$ router.php?page=auth/sso/index [L,QSA]
+
 RewriteCond %{REQUEST_FILENAME} !-d
 RewriteCond %{REQUEST_FILENAME} !-f
 RewriteRule ^([A-Za-z0-9_-]+)\.php$ router.php?page=$1 [L,QSA]

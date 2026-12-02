@@ -3,6 +3,19 @@ session_start();
 require 'helper/config.php';
 require 'helper/auth.php';
 
+if (isset($_GET['sso'])) {
+    require 'helper/sso.php';
+    if ($_GET['sso'] === 'start') {
+        startPortalSso();
+    } elseif ($_GET['sso'] === 'callback') {
+        finishPortalSso($conn);
+    }
+    exit();
+}
+
+$ssoError = $_SESSION['sso_error'] ?? '';
+unset($_SESSION['sso_error']);
+
 if (isset($_SESSION['id_user'])) {
     // Redirect berdasarkan role
     require 'helper/getUser.php';
@@ -69,6 +82,11 @@ if (isset($_POST['submit'])) {
     <div class="container">
         <form action="" method="POST" class="login-username">
             <p class="login-text" style="font-size: 2rem; font-weight: 800; margin-bottom:15px; margin-top: -15px;">Login</p>
+            <?php if ($ssoError !== ''): ?>
+                <div class="input-group" style="margin-bottom:12px;color:#b02a37;text-align:center;">
+                    <?= htmlspecialchars($ssoError, ENT_QUOTES, 'UTF-8') ?>
+                </div>
+            <?php endif; ?>
             <div class="input-group">
                 <input type="username" placeholder="username" name="username" required>
             </div>
@@ -77,6 +95,9 @@ if (isset($_POST['submit'])) {
             </div>
             <div class="input-group" style=" margin-top: 15px;">
                 <button name="submit" class="btn">Login</button>
+            </div>
+            <div class="input-group" style=" margin-top: 10px;">
+                <a href="sso/login" class="btn" style="display:block;text-align:center;text-decoration:none;background:#0b6b73;">Masuk dengan Portal KarismaERP</a>
             </div>
             <!-- <p class="login-register-text"><a href="register">Register?, </a> Hubungi IT</p> -->
         </form>
