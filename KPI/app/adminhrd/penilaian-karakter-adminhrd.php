@@ -296,7 +296,7 @@ function karakterFetchAllAssignmentRows($conn, $bulan)
     return ['rows' => $rows, 'by_user' => $by_user];
 }
 
-function karakterExportAllResults($anggota_rows, $assignment_rows, $assignments_by_user, $questions, $bulan)
+function karakterExportAllResults($anggota_rows, $assignment_rows, $assignments_by_user, $questions, $bulan, $filename_prefix = 'penilaian-karakter-semua')
 {
     $spreadsheet = new \PhpOffice\PhpSpreadsheet\Spreadsheet();
     $spreadsheet->getProperties()
@@ -424,7 +424,7 @@ function karakterExportAllResults($anggota_rows, $assignment_rows, $assignments_
     }
     $sheet->freezePane('B2');
 
-    $filename = 'penilaian-karakter-semua-' . $bulan . '.xlsx';
+    $filename = $filename_prefix . '-' . $bulan . '.xlsx';
     header('Content-Type: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
     header('Content-Disposition: attachment; filename="' . $filename . '"');
     header('Cache-Control: max-age=0');
@@ -435,8 +435,22 @@ function karakterExportAllResults($anggota_rows, $assignment_rows, $assignments_
 
 $questions = karakterQuestions();
 $categories = karakterCategories($questions);
-$bulan_penilaian = date('Y-m', strtotime(date('Y-m-01') . ' -1 month'));
-$bulan_lalu = date('Y-m', strtotime(date('Y-m-01') . ' -2 month'));
+$default_bulan = date('Y-m', strtotime(date('Y-m-01') . ' -1 month'));
+$bulan_penilaian = (isset($_GET['bulan']) && preg_match('/^\d{4}-\d{2}$/', $_GET['bulan'])) ? $_GET['bulan'] : $default_bulan;
+$bulan_lalu = date('Y-m', strtotime($bulan_penilaian . '-01 -1 month'));
+
+// Ambil daftar bulan yang tersedia di database
+$available_months = [$default_bulan => true, $bulan_penilaian => true];
+$res_months = mysqli_query($conn, "SELECT DISTINCT bulan FROM tb_penilaian_karakter_assignment WHERE bulan IS NOT NULL AND bulan != '' ORDER BY bulan DESC");
+if ($res_months) {
+    while ($rm = mysqli_fetch_assoc($res_months)) {
+        if (preg_match('/^\d{4}-\d{2}$/', $rm['bulan'])) {
+            $available_months[$rm['bulan']] = true;
+        }
+    }
+}
+$available_months = array_keys($available_months);
+rsort($available_months);
 
 $anggota_rows = [];
 $anggota_result = mysqli_query($conn, "SELECT id, username, nik, nama_lngkp, bagian, departement, jabatan FROM tb_users WHERE jabatan != 'Admin HRD' ORDER BY nama_lngkp");
@@ -473,11 +487,233 @@ foreach ($anggota_rows as $anggota) {
     ];
 }
 
+// Ambil ringkasan riwayat semua bulan yang tersedia per karyawan
+$history_by_user = [];
+$res_hist = mysqli_query($conn, "SELECT a.id_user_dinilai, a.bulan, r.submitted_at,
+        r.q1_jawaban, r.q2_jawaban, r.q3_jawaban, r.q4_jawaban, r.q5_jawaban,
+        r.q6_jawaban, r.q7_jawaban, r.q8_jawaban, r.q9_jawaban, r.q10_jawaban, r.q11_jawaban
+    FROM tb_penilaian_karakter_assignment a
+    LEFT JOIN tb_penilaian_karakter_response r ON r.id_assignment = a.id_assignment AND r.bulan = a.bulan
+    WHERE a.status = 'aktif' AND a.bulan IS NOT NULL AND a.bulan != ''
+    ORDER BY a.bulan DESC");
+if ($res_hist) {
+    $hist_raw = [];
+    while ($hr = mysqli_fetch_assoc($res_hist)) {
+        $hist_raw[$hr['id_user_dinilai']][$hr['bulan']][] = $hr;
+    }
+    foreach ($hist_raw as $uid => $months_map) {
+        foreach ($months_map as $m_key => $m_rows) {
+            $m_total = count($m_rows);
+            $m_done = 0;
+            foreach ($m_rows as $mr) {
+                if (!empty($mr['submitted_at'])) {
+                    $m_done++;
+                }
+            }
+            $history_by_user[$uid][$m_key] = [
+                'total_penilai' => $m_total,
+                'total_selesai' => $m_done,
+                'summary' => karakterAverageScores($m_rows, $questions)
+            ];
+        }
+    }
+}
+
+function karakterRenderDetailBody($id_user, $bulan, $bulan_prev, $summary_current, $summary_previous, $member_assignments, $questions, $categories)
+{
+    $id_user = intval($id_user);
+    ?>
+    <div class="alert alert-light border d-flex justify-content-between align-items-center py-2 mb-3">
+        <div>
+            <strong>Detail Periode:</strong> <?= h(karakterMonthLabel($bulan)); ?>
+        </div>
+        <a href="penilaian-karakter-adminhrd?export_karakter=1&bulan=<?= urlencode($bulan); ?>&id_user=<?= $id_user; ?>" class="btn btn-success btn-sm">
+            <i class="bi bi-file-earmark-excel me-1"></i> Export Bulan Ini
+        </a>
+    </div>
+
+    <div class="row g-3 mb-3">
+        <div class="col-md-4">
+            <div class="border rounded p-3 h-100">
+                <div class="text-muted">Periode <?= h(karakterMonthLabel($bulan)); ?></div>
+                <h3 class="mb-0"><?= karakterFormatScore($summary_current['total']); ?></h3>
+                <small>Skor maksimal 4.00</small>
+            </div>
+        </div>
+        <div class="col-md-4">
+            <div class="border rounded p-3 h-100">
+                <div class="text-muted">Bulan Sebelumnya</div>
+                <h3 class="mb-0"><?= karakterFormatScore($summary_previous['total']); ?></h3>
+                <small>Periode <?= h($bulan_prev); ?></small>
+            </div>
+        </div>
+        <div class="col-md-4">
+            <div class="border rounded p-3 h-100">
+                <div class="text-muted">Selisih</div>
+                <div class="fs-4"><?= karakterTrendBadge($summary_current['total'], $summary_previous['total']); ?></div>
+                <small><?= intval($summary_current['count']); ?> penilai sudah mengisi</small>
+            </div>
+        </div>
+    </div>
+
+    <h6 class="fw-bold">Perbandingan Kategori</h6>
+    <div class="table-responsive mb-3">
+        <table class="table table-bordered table-hover">
+            <thead class="table-light">
+                <tr>
+                    <th>Kategori</th>
+                    <th><center><?= h(karakterMonthLabel($bulan)); ?></center></th>
+                    <th><center>Bulan Sebelumnya</center></th>
+                    <th><center>Selisih</center></th>
+                </tr>
+            </thead>
+            <tbody>
+                <?php foreach ($categories as $category) { ?>
+                    <tr>
+                        <td><?= h($category); ?></td>
+                        <td><center><?= karakterFormatScore($summary_current['categories'][$category]); ?></center></td>
+                        <td><center><?= karakterFormatScore($summary_previous['categories'][$category]); ?></center></td>
+                        <td><center><?= karakterTrendBadge($summary_current['categories'][$category], $summary_previous['categories'][$category]); ?></center></td>
+                    </tr>
+                <?php } ?>
+            </tbody>
+        </table>
+    </div>
+
+    <h6 class="fw-bold">Detail Penilai (<?= h(karakterMonthLabel($bulan)); ?>)</h6>
+    <div class="table-responsive mb-3">
+        <table class="table table-bordered table-hover">
+            <thead class="table-light">
+                <tr>
+                    <th>Penilai</th>
+                    <th><center>Skor</center></th>
+                    <?php foreach ($categories as $category) { ?>
+                        <th><center><?= h($category); ?></center></th>
+                    <?php } ?>
+                    <th>Status</th>
+                </tr>
+            </thead>
+            <tbody>
+                <?php if (!empty($member_assignments)) { ?>
+                    <?php foreach ($member_assignments as $member_assignment) {
+                        $score = karakterScoreResponse($member_assignment, $questions);
+                    ?>
+                        <tr>
+                            <td><?= h($member_assignment['nama_penilai']); ?></td>
+                            <td><center><?= $score['submitted'] ? karakterFormatScore($score['total']) : '-'; ?></center></td>
+                            <?php foreach ($categories as $category) { ?>
+                                <td><center><?= $score['submitted'] ? karakterFormatScore($score['categories'][$category]['score']) : '-'; ?></center></td>
+                            <?php } ?>
+                            <td>
+                                <?php if ($score['submitted']) { ?>
+                                    <span class="badge bg-success">Sudah</span>
+                                    <small class="text-muted d-block"><?= h(date('d/m/Y H:i', strtotime($member_assignment['submitted_at']))); ?></small>
+                                <?php } else { ?>
+                                    <span class="badge bg-warning text-dark">Pending</span>
+                                <?php } ?>
+                            </td>
+                        </tr>
+                    <?php } ?>
+                <?php } else { ?>
+                    <tr><td colspan="<?= 3 + count($categories); ?>" class="text-center text-muted py-3">Belum ada penilai aktif.</td></tr>
+                <?php } ?>
+            </tbody>
+        </table>
+    </div>
+
+    <?php
+    $submitted_assignments = array_filter($member_assignments, fn($a) => !empty($a['submitted_at']));
+    if (!empty($submitted_assignments)) {
+    ?>
+    <hr>
+    <h6 class="fw-bold mt-3">Detail Jawaban Per Penilai</h6>
+    <div class="mb-3">
+        <select class="form-select form-select-sm detail-penilai-select" data-member-id="<?= $id_user; ?>" style="max-width:350px;">
+            <option value="">-- Pilih nama penilai --</option>
+            <?php foreach ($submitted_assignments as $ma) { ?>
+                <option value="detail-jawaban-<?= $id_user; ?>-<?= intval($ma['id_assignment']); ?>">
+                    <?= h($ma['nama_penilai']); ?> &mdash; <?= h($ma['bagian_penilai'] . ' / ' . $ma['departement_penilai']); ?>
+                </option>
+            <?php } ?>
+        </select>
+    </div>
+    <?php foreach ($submitted_assignments as $ma) { ?>
+        <div class="card mb-3 border-0 shadow-sm detail-jawaban-card" id="detail-jawaban-<?= $id_user; ?>-<?= intval($ma['id_assignment']); ?>" style="display:none;">
+            <div class="card-header bg-light d-flex align-items-center justify-content-between py-2">
+                <span class="fw-bold"><i class="bi bi-person-fill me-1"></i><?= h($ma['nama_penilai']); ?></span>
+                <small class="text-muted"><?= h($ma['bagian_penilai'] . ' / ' . $ma['departement_penilai']); ?> &mdash; Dikirim: <?= h(date('d/m/Y H:i', strtotime($ma['submitted_at']))); ?></small>
+            </div>
+            <div class="card-body p-0">
+                <table class="table table-sm table-bordered mb-0">
+                    <thead class="table-light">
+                        <tr>
+                            <th width="3%">#</th>
+                            <th width="18%">Kategori / Poin</th>
+                            <th>Pertanyaan</th>
+                            <th width="8%"><center>Jawaban</center></th>
+                            <th>Fakta / Penjelasan</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <?php foreach ($questions as $qi => $question) {
+                            $qn = $qi + 1;
+                            $jawaban_val = $ma['q' . $qn . '_jawaban'] ?? '-';
+                            $fakta_val   = $ma['q' . $qn . '_fakta'] ?? '';
+                            $is_ideal    = $jawaban_val === $question['ideal'];
+                        ?>
+                            <tr>
+                                <td class="text-center text-muted"><?= $qn; ?></td>
+                                <td>
+                                    <span class="badge bg-primary" style="font-size:10px;"><?= h($question['kategori']); ?></span>
+                                    <div class="text-muted" style="font-size:11px;"><?= h($question['poin']); ?></div>
+                                </td>
+                                <td><?= h($question['tanya']); ?></td>
+                                <td class="text-center">
+                                    <span class="badge <?= $is_ideal ? 'bg-success' : 'bg-danger'; ?>"><?= h($jawaban_val); ?></span>
+                                </td>
+                                <td class="text-muted" style="white-space:pre-wrap;"><?= nl2br(h($fakta_val)); ?></td>
+                            </tr>
+                        <?php } ?>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    <?php } ?>
+    <?php }
+}
+
+if (isset($_GET['ajax_detail_bulan'])) {
+    $ajax_user_id = intval($_GET['id_user'] ?? 0);
+    $ajax_bulan = (isset($_GET['bulan']) && preg_match('/^\d{4}-\d{2}$/', $_GET['bulan'])) ? $_GET['bulan'] : $bulan_penilaian;
+    $ajax_bulan_prev = date('Y-m', strtotime($ajax_bulan . '-01 -1 month'));
+
+    $ajax_data = karakterFetchAllAssignmentRows($conn, $ajax_bulan);
+    $ajax_data_prev = karakterFetchAllAssignmentRows($conn, $ajax_bulan_prev);
+    $ajax_assignments = $ajax_data['by_user'][$ajax_user_id] ?? [];
+    $ajax_assignments_prev = $ajax_data_prev['by_user'][$ajax_user_id] ?? [];
+
+    $ajax_summary_curr = karakterAverageScores($ajax_assignments, $questions);
+    $ajax_summary_prev = karakterAverageScores($ajax_assignments_prev, $questions);
+
+    karakterRenderDetailBody($ajax_user_id, $ajax_bulan, $ajax_bulan_prev, $ajax_summary_curr, $ajax_summary_prev, $ajax_assignments, $questions, $categories);
+    exit();
+}
+
 if (isset($_GET['export_karakter'])) {
     if (!class_exists('\PhpOffice\PhpSpreadsheet\Spreadsheet')) {
         $_SESSION['karakter_message'] = ['type' => 'danger', 'text' => 'Export Excel belum bisa digunakan karena dependency Composer belum terpasang.'];
         header('Location: penilaian-karakter-adminhrd');
         exit();
+    }
+    $export_user_id = intval($_GET['id_user'] ?? 0);
+    if ($export_user_id > 0) {
+        $filtered_anggota = array_values(array_filter($anggota_rows, fn($a) => intval($a['id']) === $export_user_id));
+        $filtered_assignments = array_values(array_filter($assignment_rows, fn($r) => intval($r['id_user_dinilai']) === $export_user_id));
+        $filtered_by_user = [$export_user_id => ($assignments_by_user[$export_user_id] ?? [])];
+        $user_slug = !empty($filtered_anggota)
+            ? preg_replace('/[^a-z0-9]+/i', '-', strtolower(trim($filtered_anggota[0]['nama_lngkp'])))
+            : 'karyawan-' . $export_user_id;
+        karakterExportAllResults($filtered_anggota, $filtered_assignments, $filtered_by_user, $questions, $bulan_penilaian, 'penilaian-karakter-' . trim($user_slug, '-'));
     }
     karakterExportAllResults($anggota_rows, $assignment_rows, $assignments_by_user, $questions, $bulan_penilaian);
 }
@@ -526,7 +762,7 @@ if (isset($_GET['export_karakter'])) {
                                         </div>
 
                                         <div class="d-flex gap-2">
-                                            <a href="penilaian-karakter-adminhrd?export_karakter=1" class="btn btn-success btn-sm shadow-sm">
+                                            <a href="penilaian-karakter-adminhrd?export_karakter=1&bulan=<?= urlencode($bulan_penilaian); ?>" class="btn btn-success btn-sm shadow-sm">
                                                 <i class="bi bi-file-earmark-excel me-1"></i> Export Excel
                                             </a>
                                             <?php $back_url_pk = (isset($_SESSION['level']) && $_SESSION['level'] == 7) ? 'dashboard-adminhrd' : 'data-karyawan'; ?>
@@ -546,6 +782,17 @@ if (isset($_GET['export_karakter'])) {
                             <div class="card shadow-sm border-0">
                                 <div class="card-body">
                                     <div class="row g-3 align-items-end">
+                                        <div class="col-md-2">
+                                            <label class="form-label small fw-bold"><i class="bi bi-calendar-month me-1"></i>Periode Bulan</label>
+                                            <select id="filterBulan" class="form-select form-select-sm">
+                                                <?php foreach ($available_months as $m_opt) { ?>
+                                                    <option value="<?= h($m_opt); ?>" <?= $m_opt === $bulan_penilaian ? 'selected' : ''; ?>>
+                                                        <?= h(karakterMonthLabel($m_opt)); ?>
+                                                    </option>
+                                                <?php } ?>
+                                            </select>
+                                        </div>
+
                                         <div class="col-md-3">
                                             <label class="form-label small fw-bold"><i class="bi bi-award me-1"></i>Jabatan</label>
                                             <select id="filterJabatan" class="form-select form-select-sm">
@@ -566,7 +813,7 @@ if (isset($_GET['export_karakter'])) {
                                             </select>
                                         </div>
 
-                                        <div class="col-md-3">
+                                        <div class="col-md-2">
                                             <label class="form-label small fw-bold"><i class="bi bi-diagram-3 me-1"></i>Bagian</label>
                                             <select id="filterBagian" class="form-select form-select-sm">
                                                 <option value="">-- Semua Bagian --</option>
@@ -576,7 +823,7 @@ if (isset($_GET['export_karakter'])) {
                                             </select>
                                         </div>
 
-                                        <div class="col-md-3">
+                                        <div class="col-md-2">
                                             <button id="resetFilter" class="btn btn-secondary btn-sm w-100">
                                                 <i class="bi bi-arrow-clockwise me-1"></i>Reset Filter
                                             </button>
@@ -678,154 +925,59 @@ if (isset($_GET['export_karakter'])) {
                             <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
                         </div>
                         <div class="modal-body" style="font-size: 13px;">
-                            <div class="row g-3 mb-3">
-                                <div class="col-md-4">
-                                    <div class="border rounded p-3 h-100">
-                                        <div class="text-muted">Bulan Ini</div>
-                                        <h3 class="mb-0"><?= karakterFormatScore($summary_current['total']); ?></h3>
-                                        <small>Skor maksimal 4.00</small>
-                                    </div>
-                                </div>
-                                <div class="col-md-4">
-                                    <div class="border rounded p-3 h-100">
-                                        <div class="text-muted">Bulan Lalu</div>
-                                        <h3 class="mb-0"><?= karakterFormatScore($summary_previous['total']); ?></h3>
-                                        <small>Periode <?= h($bulan_lalu); ?></small>
-                                    </div>
-                                </div>
-                                <div class="col-md-4">
-                                    <div class="border rounded p-3 h-100">
-                                        <div class="text-muted">Selisih</div>
-                                        <div class="fs-4"><?= karakterTrendBadge($summary_current['total'], $summary_previous['total']); ?></div>
-                                        <small><?= intval($summary_current['count']); ?> penilai sudah mengisi</small>
-                                    </div>
-                                </div>
-                            </div>
-
-                            <h6 class="fw-bold">Perbandingan Kategori</h6>
+                            <?php $member_history = $history_by_user[$anggota['id']] ?? []; ?>
+                            <h6 class="fw-bold mb-2"><i class="bi bi-clock-history me-1"></i>Riwayat Penilaian Karakter (Semua Bulan)</h6>
                             <div class="table-responsive mb-3">
-                                <table class="table table-bordered table-hover">
+                                <table class="table table-sm table-bordered table-hover mb-0">
                                     <thead class="table-light">
                                         <tr>
-                                            <th>Kategori</th>
-                                            <th><center>Bulan Ini</center></th>
-                                            <th><center>Bulan Lalu</center></th>
-                                            <th><center>Selisih</center></th>
+                                            <th>Periode</th>
+                                            <th><center>Penilai</center></th>
+                                            <th><center>Skor Total</center></th>
+                                            <?php foreach ($categories as $category) { ?>
+                                                <th><center><?= h($category); ?></center></th>
+                                            <?php } ?>
+                                            <th width="20%"><center>Aksi</center></th>
                                         </tr>
                                     </thead>
                                     <tbody>
-                                        <?php foreach ($categories as $category) { ?>
+                                        <?php if (!empty($member_history)) { ?>
+                                            <?php foreach ($member_history as $h_bulan => $h_data) { ?>
+                                                <tr class="<?= $h_bulan === $bulan_penilaian ? 'table-info' : ''; ?>">
+                                                    <td class="fw-semibold"><?= h(karakterMonthLabel($h_bulan)); ?></td>
+                                                    <td><center><span class="badge bg-secondary"><?= intval($h_data['total_selesai']); ?>/<?= intval($h_data['total_penilai']); ?></span></center></td>
+                                                    <td><center><strong><?= karakterFormatScore($h_data['summary']['total']); ?></strong></center></td>
+                                                    <?php foreach ($categories as $category) { ?>
+                                                        <td><center><?= karakterFormatScore($h_data['summary']['categories'][$category]); ?></center></td>
+                                                    <?php } ?>
+                                                    <td>
+                                                        <center>
+                                                            <button type="button"
+                                                                class="btn btn-primary btn-xs btn-sm py-0 px-2 btn-lihat-detail-bulan"
+                                                                data-user-id="<?= intval($anggota['id']); ?>"
+                                                                data-bulan="<?= h($h_bulan); ?>">
+                                                                <i class="bi bi-eye"></i> Lihat Detail
+                                                            </button>
+                                                            <a href="penilaian-karakter-adminhrd?export_karakter=1&bulan=<?= urlencode($h_bulan); ?>&id_user=<?= intval($anggota['id']); ?>"
+                                                                class="btn btn-success btn-xs btn-sm py-0 px-2">
+                                                                <i class="bi bi-file-earmark-excel"></i> Export
+                                                            </a>
+                                                        </center>
+                                                    </td>
+                                                </tr>
+                                            <?php } ?>
+                                        <?php } else { ?>
                                             <tr>
-                                                <td><?= h($category); ?></td>
-                                                <td><center><?= karakterFormatScore($summary_current['categories'][$category]); ?></center></td>
-                                                <td><center><?= karakterFormatScore($summary_previous['categories'][$category]); ?></center></td>
-                                                <td><center><?= karakterTrendBadge($summary_current['categories'][$category], $summary_previous['categories'][$category]); ?></center></td>
+                                                <td colspan="<?= 4 + count($categories); ?>" class="text-center text-muted py-2">Belum ada riwayat penilaian karakter.</td>
                                             </tr>
                                         <?php } ?>
                                     </tbody>
                                 </table>
                             </div>
-
-                            <h6 class="fw-bold">Detail Penilai Bulan Ini</h6>
-                            <div class="table-responsive mb-3">
-                                <table class="table table-bordered table-hover">
-                                    <thead class="table-light">
-                                        <tr>
-                                            <th>Penilai</th>
-                                            <th><center>Skor</center></th>
-                                            <?php foreach ($categories as $category) { ?>
-                                                <th><center><?= h($category); ?></center></th>
-                                            <?php } ?>
-                                            <th>Status</th>
-                                        </tr>
-                                    </thead>
-                                    <tbody>
-                                        <?php if (!empty($member_assignments)) { ?>
-                                            <?php foreach ($member_assignments as $member_assignment) {
-                                                $score = karakterScoreResponse($member_assignment, $questions);
-                                            ?>
-                                                <tr>
-                                                    <td><?= h($member_assignment['nama_penilai']); ?></td>
-                                                    <td><center><?= $score['submitted'] ? karakterFormatScore($score['total']) : '-'; ?></center></td>
-                                                    <?php foreach ($categories as $category) { ?>
-                                                        <td><center><?= $score['submitted'] ? karakterFormatScore($score['categories'][$category]['score']) : '-'; ?></center></td>
-                                                    <?php } ?>
-                                                    <td>
-                                                        <?php if ($score['submitted']) { ?>
-                                                            <span class="badge bg-success">Sudah</span>
-                                                            <small class="text-muted d-block"><?= h(date('d/m/Y H:i', strtotime($member_assignment['submitted_at']))); ?></small>
-                                                        <?php } else { ?>
-                                                            <span class="badge bg-warning text-dark">Pending</span>
-                                                        <?php } ?>
-                                                    </td>
-                                                </tr>
-                                            <?php } ?>
-                                        <?php } else { ?>
-                                            <tr><td colspan="<?= 3 + count($categories); ?>" class="text-center text-muted py-3">Belum ada penilai aktif.</td></tr>
-                                        <?php } ?>
-                                    </tbody>
-                                </table>
-                            </div>
-
-                            <?php
-                            $submitted_assignments = array_filter($member_assignments, fn($a) => !empty($a['submitted_at']));
-                            if (!empty($submitted_assignments)) {
-                            ?>
                             <hr>
-                            <h6 class="fw-bold mt-3">Detail Jawaban Per Penilai</h6>
-                            <div class="mb-3">
-                                <select class="form-select form-select-sm detail-penilai-select" data-member-id="<?= intval($anggota['id']); ?>" style="max-width:350px;">
-                                    <option value="">-- Pilih nama penilai --</option>
-                                    <?php foreach ($submitted_assignments as $ma) { ?>
-                                        <option value="detail-jawaban-<?= intval($anggota['id']); ?>-<?= intval($ma['id_assignment']); ?>">
-                                            <?= h($ma['nama_penilai']); ?> &mdash; <?= h($ma['bagian_penilai'] . ' / ' . $ma['departement_penilai']); ?>
-                                        </option>
-                                    <?php } ?>
-                                </select>
+                            <div class="modal-detail-container" id="modal-detail-container-<?= intval($anggota['id']); ?>">
+                                <?php karakterRenderDetailBody($anggota['id'], $bulan_penilaian, $bulan_lalu, $summary_current, $summary_previous, $member_assignments, $questions, $categories); ?>
                             </div>
-                            <?php foreach ($submitted_assignments as $ma) { ?>
-                                <div class="card mb-3 border-0 shadow-sm detail-jawaban-card" id="detail-jawaban-<?= intval($anggota['id']); ?>-<?= intval($ma['id_assignment']); ?>" style="display:none;">
-                                    <div class="card-header bg-light d-flex align-items-center justify-content-between py-2">
-                                        <span class="fw-bold"><i class="bi bi-person-fill me-1"></i><?= h($ma['nama_penilai']); ?></span>
-                                        <small class="text-muted"><?= h($ma['bagian_penilai'] . ' / ' . $ma['departement_penilai']); ?> &mdash; Dikirim: <?= h(date('d/m/Y H:i', strtotime($ma['submitted_at']))); ?></small>
-                                    </div>
-                                    <div class="card-body p-0">
-                                        <table class="table table-sm table-bordered mb-0">
-                                            <thead class="table-light">
-                                                <tr>
-                                                    <th width="3%">#</th>
-                                                    <th width="18%">Kategori / Poin</th>
-                                                    <th>Pertanyaan</th>
-                                                    <th width="8%"><center>Jawaban</center></th>
-                                                    <th>Fakta / Penjelasan</th>
-                                                </tr>
-                                            </thead>
-                                            <tbody>
-                                                <?php foreach ($questions as $qi => $question) {
-                                                    $qn = $qi + 1;
-                                                    $jawaban_val = $ma['q' . $qn . '_jawaban'] ?? '-';
-                                                    $fakta_val   = $ma['q' . $qn . '_fakta'] ?? '';
-                                                    $is_ideal    = $jawaban_val === $question['ideal'];
-                                                ?>
-                                                    <tr>
-                                                        <td class="text-center text-muted"><?= $qn; ?></td>
-                                                        <td>
-                                                            <span class="badge bg-primary" style="font-size:10px;"><?= h($question['kategori']); ?></span>
-                                                            <div class="text-muted" style="font-size:11px;"><?= h($question['poin']); ?></div>
-                                                        </td>
-                                                        <td><?= h($question['tanya']); ?></td>
-                                                        <td class="text-center">
-                                                            <span class="badge <?= $is_ideal ? 'bg-success' : 'bg-danger'; ?>"><?= h($jawaban_val); ?></span>
-                                                        </td>
-                                                        <td class="text-muted" style="white-space:pre-wrap;"><?= nl2br(h($fakta_val)); ?></td>
-                                                    </tr>
-                                                <?php } ?>
-                                            </tbody>
-                                        </table>
-                                    </div>
-                                </div>
-                            <?php } ?>
-                            <?php } ?>
                         </div>
                         <div class="modal-footer">
                             <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Close</button>
@@ -894,6 +1046,35 @@ if (isset($_GET['export_karakter'])) {
                 $('#filterDepartemen').val('');
                 $('#filterBagian').val('');
                 table.search('').columns().search('').draw();
+            });
+
+            // Filter Periode Bulan
+            $('#filterBulan').on('change', function() {
+                var bulan = $(this).val();
+                window.location.href = 'penilaian-karakter-adminhrd?bulan=' + encodeURIComponent(bulan);
+            });
+
+            // Handle klik Lihat Detail per bulan di dalam modal
+            $(document).on('click', '.btn-lihat-detail-bulan', function() {
+                var btn = $(this);
+                var userId = btn.data('user-id');
+                var bulan = btn.data('bulan');
+                var container = $('#modal-detail-container-' + userId);
+
+                btn.closest('tbody').find('tr').removeClass('table-info');
+                btn.closest('tr').addClass('table-info');
+
+                container.html('<div class="text-center py-4 text-muted"><div class="spinner-border spinner-border-sm me-2" role="status"></div>Memuat detail bulan...</div>');
+
+                $.get('penilaian-karakter-adminhrd', {
+                    ajax_detail_bulan: 1,
+                    id_user: userId,
+                    bulan: bulan
+                }, function(html) {
+                    container.html(html);
+                }).fail(function() {
+                    container.html('<div class="alert alert-danger">Gagal memuat data detail bulan. Silakan coba lagi.</div>');
+                });
             });
 
             // Handle rater dropdown details change
