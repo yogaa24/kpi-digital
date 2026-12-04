@@ -9,6 +9,38 @@ if (!isset($_SESSION['id_user'])) {
     require 'helper/config.php';
     require 'helper/getUser.php';
 
+    $is_itboy = strtolower(trim((string) ($username ?? ''))) === 'itboy';
+
+    function archiveItboyCanScoreKpi($conn, $item_type, $item_id, $target_user_id, $month)
+    {
+        if (strtolower(trim((string) ($_SESSION['username'] ?? ''))) !== 'itboy') {
+            return false;
+        }
+
+        $item_type = $item_type === 'what' ? 'tbar_whats' : 'tbar_hows';
+        $item_primary_key = $item_type === 'tbar_whats' ? 'id_what' : 'id_how';
+        $item_id = intval($item_id);
+        $target_user_id = intval($target_user_id);
+        $month = mysqli_real_escape_string($conn, (string) $month);
+        $result = mysqli_query($conn, "SELECT item.$item_primary_key
+            FROM `$item_type` item
+            INNER JOIN tbar_kpi k ON k.id = item.id_kpi
+            INNER JOIN tbar_archive a ON a.id_archive = k.id_arcv
+            WHERE item.id_" . ($item_type === 'tbar_whats' ? 'what' : 'how') . " = $item_id
+                AND k.id_user = $target_user_id
+                AND a.id_user = $target_user_id
+                AND a.bulan = '$month'
+            LIMIT 1");
+
+        return $result && mysqli_num_rows($result) === 1;
+    }
+
+    function archiveItboyDenyScoreEdit()
+    {
+        http_response_code(403);
+        exit('Anda tidak memiliki akses untuk menilai ulang arsip KPI ini.');
+    }
+
 // Handler untuk edit what (WHAT A dan WHAT B)
 if (isset($_POST['what_edit'])) {
     $ids = $_GET['id'];
@@ -95,6 +127,10 @@ if (isset($_POST['nilai_what'])) {
     $idar = $_GET['idar'];
     $id_what = intval($_POST['idkpi']);
     $editor_id = $_SESSION['id_user'];
+
+    if (!$is_itboy || !archiveItboyCanScoreKpi($conn, 'what', $id_what, $ids, $idar)) {
+        archiveItboyDenyScoreEdit();
+    }
     
     // Ambil data what untuk cek tipe
     $sql_what = "SELECT tipe_what, bobot FROM tbar_whats WHERE id_what = $id_what";
@@ -107,9 +143,14 @@ if (isset($_POST['nilai_what'])) {
         // WHAT A: Ambil nilai dari indikator yang dipilih
         $id_indikator = intval($_POST['nilaisi']);
         
-        $sql_get = "SELECT nilai, keterangan FROM tbar_indikator_whats WHERE id_indikator = $id_indikator";
+        $sql_get = "SELECT i.nilai, i.keterangan FROM tbar_indikator_whats i
+                    INNER JOIN tbar_whats w ON w.id_what = i.id_what
+                    WHERE i.id_indikator = $id_indikator AND w.id_what = $id_what AND w.id_user = '" . intval($ids) . "'";
         $result_get = mysqli_query($conn, $sql_get);
         $data = mysqli_fetch_assoc($result_get);
+        if (!$data) {
+            archiveItboyDenyScoreEdit();
+        }
         $nilai = $data['nilai'];
         $keterangan = mysqli_real_escape_string($conn, $data['keterangan']);
         
@@ -265,6 +306,10 @@ if (isset($_POST['nilai_how'])) {
     $idar = $_GET['idar'];
     $id_how = intval($_POST['idkpi']);
     $editor_id = $_SESSION['id_user'];
+
+    if (!$is_itboy || !archiveItboyCanScoreKpi($conn, 'how', $id_how, $ids, $idar)) {
+        archiveItboyDenyScoreEdit();
+    }
     
     // Ambil data how untuk cek tipe
     $sql_how = "SELECT tipe_how, bobot FROM tbar_hows WHERE id_how = $id_how";
@@ -276,9 +321,14 @@ if (isset($_POST['nilai_how'])) {
     if ($tipe_how == 'A') {
         $id_indikator = intval($_POST['nilaisi']);
         
-        $sql_get = "SELECT nilai, keterangan FROM tbar_indikator_hows WHERE id_indikator = $id_indikator";
+        $sql_get = "SELECT i.nilai, i.keterangan FROM tbar_indikator_hows i
+                    INNER JOIN tbar_hows h ON h.id_how = i.id_how
+                    WHERE i.id_indikator = $id_indikator AND h.id_how = $id_how AND h.id_user = '" . intval($ids) . "'";
         $result_get = mysqli_query($conn, $sql_get);
         $data = mysqli_fetch_assoc($result_get);
+        if (!$data) {
+            archiveItboyDenyScoreEdit();
+        }
         $nilai = $data['nilai'];
         $keterangan = mysqli_real_escape_string($conn, $data['keterangan']);
         
@@ -506,12 +556,6 @@ $result2 = mysqli_query($conn, $sql2);
                                                 <tr class="align-middle <?= $res['is_edited'] == 1 ? 'edited-row' : '' ?>">
                                                     <td>
                                                         <?= $res['p_what']; ?>
-                                                        <?php if ($res['is_edited'] == 1) { ?>
-                                                            <span class="edited-badge">DIUBAH</span>
-                                                            <br><small class="edited-info">
-                                                                Diubah: <?= date('d/m/Y H:i', strtotime($res['edited_at'])) ?>
-                                                            </small>
-                                                        <?php } ?>
                                                         <?php if ($res['tipe_what'] == 'B' && $res['target_omset'] > 0) { ?>
                                                             <br><small class="text-muted fw-semibold fs-6">Target: <?=number_format($res['target_omset'], 2)?></small>
                                                         <?php } ?>
@@ -527,19 +571,20 @@ $result2 = mysqli_query($conn, $sql2);
                                                         <center><?= $res['total']; ?></center>
                                                     </td>
                                                     <td class="text-center">
-                                                        <button type="button" data-bs-toggle="dropdown" class="btn btn-success btn-sm">
-                                                            <i class="bi bi-eye fs-8"></i>
-                                                        </button>
-                                                        <!-- <div class="dropdown-menu dropdown-menu-end" role="menu">
-                                                            <a value="<?php echo $res['id_what']; ?>" name="what_edit" class="dropdown-item"
-                                                                data-bs-toggle="modal"
-                                                                data-bs-target="#EditWhatModal<?= $res['id_what'] ?>">Edit</a> 
-                                                            <a class="dropdown-item" data-bs-toggle="modal"
-                                                                data-bs-target="#HapusWhatModal<?= $res['id_what'] ?>">Hapus</a>
-                                                            <div class="dropdown-divider"></div>
-                                                            <a class="dropdown-item fw-bolder" data-bs-toggle="modal"
-                                                                data-bs-target="#NilaiWhatModal<?= $res['id_what'] ?>">Nilai</a>
-                                                        </div> -->
+                                                        <?php if ($is_itboy) { ?>
+                                                            <div class="dropdown">
+                                                                <button type="button" data-bs-toggle="dropdown" class="btn btn-primary btn-sm" aria-label="Aksi nilai WHAT">
+                                                                    <i class="bi bi-pencil-square"></i>
+                                                                </button>
+                                                                <div class="dropdown-menu dropdown-menu-end">
+                                                                    <button type="button" class="dropdown-item" data-bs-toggle="modal" data-bs-target="#NilaiWhatModal<?= intval($res['id_what']); ?>">Nilai ulang</button>
+                                                                </div>
+                                                            </div>
+                                                        <?php } else { ?>
+                                                            <button type="button" class="btn btn-success btn-sm" disabled title="Nilai arsip hanya dapat dinilai ulang oleh ITBoy">
+                                                                <i class="bi bi-eye fs-8"></i>
+                                                            </button>
+                                                        <?php } ?>
                                                     </td>
                                                 </tr>
 
@@ -691,12 +736,6 @@ $result2 = mysqli_query($conn, $sql2);
                                                 <tr class="align-middle <?= $res['is_edited'] == 1 ? 'edited-row' : '' ?>">
                                                     <td>
                                                         <?= $res['p_how']; ?>
-                                                        <?php if ($res['is_edited'] == 1) { ?>
-                                                            <span class="edited-badge">DIUBAH</span>
-                                                            <br><small class="edited-info">
-                                                                Diubah: <?= date('d/m/Y H:i', strtotime($res['edited_at'])) ?>
-                                                            </small>
-                                                        <?php } ?>
                                                         <?php if ($res['tipe_how'] == 'B' && $res['target_omset'] > 0) { ?>
                                                             <br><small class="text-muted fw-semibold fs-6">Target: <?=number_format($res['target_omset'], 2)?></small>
                                                         <?php } ?>
@@ -712,19 +751,20 @@ $result2 = mysqli_query($conn, $sql2);
                                                         <center><?= $res['total']; ?></center>
                                                     </td>
                                                     <td class="text-center">
-                                                        <button type="button" data-bs-toggle="dropdown" class="btn btn-success btn-sm">
-                                                            <i class="bi bi-eye fs-8"></i>
-                                                        </button>
-                                                        <!-- <div class="dropdown-menu dropdown-menu-end" role="menu">
-                                                            <a value="<?php echo $res['id_how']; ?>" name="how_edit" class="dropdown-item"
-                                                                data-bs-toggle="modal"
-                                                                data-bs-target="#EditHowModal<?= $res['id_how'] ?>">Edit</a>
-                                                            <a class="dropdown-item" data-bs-toggle="modal"
-                                                                data-bs-target="#HapusHowModal<?= $res['id_how'] ?>">Hapus</a>
-                                                            <div class="dropdown-divider"></div>
-                                                            <a class="dropdown-item fw-bolder" data-bs-toggle="modal"
-                                                                data-bs-target="#NilaiHowModal<?= $res['id_how'] ?>">Nilai</a>
-                                                        </div> -->
+                                                        <?php if ($is_itboy) { ?>
+                                                            <div class="dropdown">
+                                                                <button type="button" data-bs-toggle="dropdown" class="btn btn-primary btn-sm" aria-label="Aksi nilai HOW">
+                                                                    <i class="bi bi-pencil-square"></i>
+                                                                </button>
+                                                                <div class="dropdown-menu dropdown-menu-end">
+                                                                    <button type="button" class="dropdown-item" data-bs-toggle="modal" data-bs-target="#NilaiHowModal<?= intval($res['id_how']); ?>">Nilai ulang</button>
+                                                                </div>
+                                                            </div>
+                                                        <?php } else { ?>
+                                                            <button type="button" class="btn btn-success btn-sm" disabled title="Nilai arsip hanya dapat dinilai ulang oleh ITBoy">
+                                                                <i class="bi bi-eye fs-8"></i>
+                                                            </button>
+                                                        <?php } ?>
                                                     </td>
                                                 </tr>
                                                 

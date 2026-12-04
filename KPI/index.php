@@ -96,9 +96,6 @@ if (isset($_POST['submit'])) {
             <div class="input-group" style=" margin-top: 15px;">
                 <button name="submit" class="btn">Login</button>
             </div>
-            <div class="input-group" style=" margin-top: 10px;">
-                <a href="sso/login" class="btn" style="display:block;text-align:center;text-decoration:none;background:#0b6b73;">Masuk dengan Portal KarismaERP</a>
-            </div>
             <!-- <p class="login-register-text"><a href="register">Register?, </a> Hubungi IT</p> -->
         </form>
     </div>

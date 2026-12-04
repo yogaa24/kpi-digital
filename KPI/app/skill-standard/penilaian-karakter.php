@@ -292,6 +292,35 @@ function karakterFetchAssignmentRows($conn, $nama_atasan, $bulan)
     return ['rows' => $rows, 'by_user' => $by_user];
 }
 
+function karakterFetchAllHistoryRows($conn, $nama_atasan)
+{
+    $nama_atasan = mysqli_real_escape_string($conn, $nama_atasan);
+    $rows = [];
+    $by_user = [];
+    $result = mysqli_query($conn, "SELECT a.id_assignment, a.id_user_dinilai, a.id_penilai, a.bulan, a.status, a.tipe_penilai,
+            dinilai.nama_lngkp AS nama_dinilai, dinilai.bagian AS bagian_dinilai, dinilai.departement AS departement_dinilai,
+            penilai.nama_lngkp AS nama_penilai, penilai.bagian AS bagian_penilai, penilai.departement AS departement_penilai,
+            r.submitted_at, r.q1_jawaban, r.q1_fakta, r.q2_jawaban, r.q2_fakta, r.q3_jawaban, r.q3_fakta,
+            r.q4_jawaban, r.q4_fakta, r.q5_jawaban, r.q5_fakta, r.q6_jawaban, r.q6_fakta,
+            r.q7_jawaban, r.q7_fakta, r.q8_jawaban, r.q8_fakta, r.q9_jawaban, r.q9_fakta,
+            r.q10_jawaban, r.q10_fakta, r.q11_jawaban, r.q11_fakta
+        FROM tb_penilaian_karakter_assignment a
+        INNER JOIN tb_users dinilai ON dinilai.id = a.id_user_dinilai
+        INNER JOIN tb_users penilai ON penilai.id = a.id_penilai
+        INNER JOIN tb_penilaian_karakter_response r ON r.id_assignment = a.id_assignment AND r.bulan = a.bulan
+        WHERE dinilai.atasan = '$nama_atasan'
+        ORDER BY a.bulan DESC, dinilai.nama_lngkp, penilai.nama_lngkp");
+
+    if ($result) {
+        while ($row = mysqli_fetch_assoc($result)) {
+            $rows[] = $row;
+            $by_user[$row['id_user_dinilai']][] = $row;
+        }
+    }
+
+    return ['rows' => $rows, 'by_user' => $by_user];
+}
+
 function h($value)
 {
     return htmlspecialchars((string) $value, ENT_QUOTES, 'UTF-8');
@@ -718,6 +747,41 @@ $assignments_by_user = $assignment_data['by_user'];
 $assignment_data_lalu = karakterFetchAssignmentRows($conn, $nama_lngkp, $bulan_lalu);
 $assignment_rows_lalu = $assignment_data_lalu['rows'];
 $assignments_by_user_lalu = $assignment_data_lalu['by_user'];
+$history_data = karakterFetchAllHistoryRows($conn, $nama_lngkp);
+$history_by_user = $history_data['by_user'];
+
+$karakter_monthly_trend = [];
+$trend_end_timestamp = strtotime($bulan_penilaian . '-01');
+foreach ($anggota_rows as $anggota) {
+    $member_history = $history_by_user[$anggota['id']] ?? [];
+    $rows_by_month = [];
+    foreach ($member_history as $history_row) {
+        $rows_by_month[$history_row['bulan']][] = $history_row;
+    }
+
+    $start_timestamp = $trend_end_timestamp;
+    foreach (array_keys($rows_by_month) as $history_month) {
+        $history_timestamp = strtotime($history_month . '-01');
+        if ($history_timestamp && $history_timestamp < $start_timestamp) {
+            $start_timestamp = $history_timestamp;
+        }
+    }
+
+    $labels = [];
+    $scores = [];
+    for ($month_timestamp = $start_timestamp; $month_timestamp <= $trend_end_timestamp; $month_timestamp = strtotime('+1 month', $month_timestamp)) {
+        $month_key = date('Y-m', $month_timestamp);
+        $labels[] = karakterMonthLabel($month_key);
+        $month_summary = karakterAverageScores($rows_by_month[$month_key] ?? [], $questions);
+        $scores[] = $month_summary['total'] === null ? null : round($month_summary['total'], 2);
+    }
+
+    $karakter_monthly_trend[(string) $anggota['id']] = [
+        'name' => $anggota['nama_lngkp'],
+        'labels' => $labels,
+        'scores' => $scores
+    ];
+}
 
 $penilai_tetap_by_user = [];
 $res_tetap = mysqli_query($conn, "SELECT id_user_dinilai, id_penilai FROM tb_penilaian_karakter_tetap WHERE status = 'aktif'");
@@ -1068,10 +1132,32 @@ $requests_result = mysqli_query($conn, "SELECT a.id_assignment, a.tipe_penilai, 
                             <div class="col-12">
                                 <div class="card shadow-sm">
                                     <div class="card-header bg-info text-white">
-                                        <h5 class="card-title mb-0"><i class="bi bi-bar-chart"></i> Analisa Grafik Per Poin Karakter</h5>
+                                        <h5 class="card-title mb-0"><i class="bi bi-bar-chart"></i> Grafik Nilai Karakter per Bulan</h5>
                                     </div>
                                     <div class="card-body">
                                         <?php if (!empty($anggota_rows)) { ?>
+                                            <div class="row align-items-end g-2 mb-3">
+                                                <div class="col-md-5 col-lg-4">
+                                                    <label for="karakterTrendMember" class="form-label fw-semibold">Pilih anggota</label>
+                                                    <select id="karakterTrendMember" class="form-select">
+                                                        <option value="all" selected>Semua anggota</option>
+                                                        <?php foreach ($anggota_rows as $anggota) { ?>
+                                                            <option value="<?= intval($anggota['id']); ?>"><?= h($anggota['nama_lngkp']); ?></option>
+                                                        <?php } ?>
+                                                    </select>
+                                                </div>
+                                                <div class="col-md-7 col-lg-8 text-muted small">Menampilkan nilai rata-rata setiap bulan dari riwayat penilaian yang sudah dikirim, sampai periode <?= h(karakterMonthLabel($bulan_penilaian)); ?>.</div>
+                                            </div>
+                                            <div class="border rounded p-3 bg-white mb-4">
+                                                <div id="karakterMonthlyTrendChart" style="min-height:340px;"></div>
+                                            </div>
+                                            <div id="karakterMonthlyTrendTableWrap" class="table-responsive mb-4" style="display:none;">
+                                                <table class="table table-sm table-bordered">
+                                                    <thead class="table-light"><tr><th>Bulan</th><th>Anggota</th><th class="text-center">Nilai rata-rata</th></tr></thead>
+                                                    <tbody id="karakterMonthlyTrendTable"></tbody>
+                                                </table>
+                                            </div>
+                                            <h6 class="fw-bold mb-3">Analisa Grafik Per Poin Karakter</h6>
                                             <div class="row g-3">
                                                 <?php foreach ($karakter_chart_data as $chart_key => $chart_group) { ?>
                                                     <div class="col-12">
@@ -1509,7 +1595,95 @@ $requests_result = mysqli_query($conn, "SELECT a.id_assignment, a.tipe_penilai, 
     <script>
         document.addEventListener('DOMContentLoaded', function () {
             var karakterChartData = <?= json_encode(array_values($karakter_chart_data), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES); ?>;
+            var karakterMonthlyTrend = <?= json_encode($karakter_monthly_trend, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES); ?>;
             var karakterChartColors = ['#4F81BD', '#C0504D', '#9BBB59', '#8064A2'];
+
+            var monthlyTrendElement = document.getElementById('karakterMonthlyTrendChart');
+            var monthlyMemberSelect = document.getElementById('karakterTrendMember');
+            var monthlyTrendTable = document.getElementById('karakterMonthlyTrendTable');
+            var monthlyTrendTableWrap = document.getElementById('karakterMonthlyTrendTableWrap');
+            if (typeof ApexCharts !== 'undefined' && monthlyTrendElement && monthlyMemberSelect) {
+                var allTrendIds = Object.keys(karakterMonthlyTrend);
+                var allTrendLabels = allTrendIds.length ? karakterMonthlyTrend[allTrendIds[0]].labels : [];
+                var allTrendSeries = allTrendIds.map(function (id) {
+                    return { name: karakterMonthlyTrend[id].name, data: karakterMonthlyTrend[id].scores };
+                });
+                var selectedTrend = monthlyMemberSelect.value === 'all' ? null : karakterMonthlyTrend[monthlyMemberSelect.value];
+                var initialTrendSeries = monthlyMemberSelect.value === 'all'
+                    ? allTrendSeries
+                    : (selectedTrend ? [{ name: selectedTrend.name, data: selectedTrend.scores }] : []);
+                var initialTrendLabels = selectedTrend ? selectedTrend.labels : allTrendLabels;
+                function renderMonthlyTrendTable(trend) {
+                    if (!monthlyTrendTable) return;
+                    monthlyTrendTable.innerHTML = '';
+                    if (!trend) {
+                        if (monthlyTrendTableWrap) monthlyTrendTableWrap.style.display = 'none';
+                        return;
+                    }
+                    if (monthlyTrendTableWrap) monthlyTrendTableWrap.style.display = '';
+                    trend.labels.forEach(function (label, index) {
+                        var row = document.createElement('tr');
+                        var monthCell = document.createElement('td');
+                        var memberCell = document.createElement('td');
+                        var scoreCell = document.createElement('td');
+                        monthCell.textContent = label;
+                        memberCell.textContent = trend.name;
+                        scoreCell.className = 'text-center';
+                        scoreCell.textContent = trend.scores[index] === null ? '-' : Number(trend.scores[index]).toFixed(2).replace('.', ',');
+                        row.appendChild(monthCell);
+                        row.appendChild(memberCell);
+                        row.appendChild(scoreCell);
+                        monthlyTrendTable.appendChild(row);
+                    });
+                }
+                var monthlyTrendChart = new ApexCharts(monthlyTrendElement, {
+                    chart: {
+                        type: 'line',
+                        height: 340,
+                        toolbar: { show: false },
+                        fontFamily: 'Source Sans 3, Arial, sans-serif'
+                    },
+                    series: initialTrendSeries,
+                    colors: ['#0d6efd'],
+                    stroke: { curve: 'smooth', width: 3 },
+                    markers: { size: 5 },
+                    dataLabels: {
+                        enabled: true,
+                        formatter: function (value) {
+                            return value === null || typeof value === 'undefined' ? '' : Number(value).toFixed(2).replace('.', ',');
+                        }
+                    },
+                    title: {
+                        text: selectedTrend ? 'Nilai Karakter - ' + selectedTrend.name : 'Nilai Karakter Semua Anggota',
+                        align: 'left',
+                        style: { fontSize: '16px', fontWeight: 700, color: '#111827' }
+                    },
+                    xaxis: { categories: initialTrendLabels },
+                    yaxis: {
+                        min: 0,
+                        max: 4,
+                        tickAmount: 8,
+                        labels: { formatter: function (value) { return Number(value).toFixed(1).replace('.', ','); } }
+                    },
+                    tooltip: {
+                        y: { formatter: function (value) { return value === null || typeof value === 'undefined' ? 'Belum ada nilai' : Number(value).toFixed(2).replace('.', ','); } }
+                    },
+                    noData: { text: 'Belum ada data penilaian karakter' }
+                });
+                monthlyTrendChart.render();
+                renderMonthlyTrendTable(selectedTrend);
+                monthlyMemberSelect.addEventListener('change', function () {
+                    var trend = this.value === 'all' ? null : karakterMonthlyTrend[this.value];
+                    var series = trend ? [{ name: trend.name, data: trend.scores }] : allTrendSeries;
+                    var labels = trend ? trend.labels : allTrendLabels;
+                    monthlyTrendChart.updateOptions({
+                        title: { text: trend ? 'Nilai Karakter - ' + trend.name : 'Nilai Karakter Semua Anggota' },
+                        xaxis: { categories: labels }
+                    });
+                    monthlyTrendChart.updateSeries(series);
+                    renderMonthlyTrendTable(trend);
+                });
+            }
 
             if (typeof ApexCharts !== 'undefined' && Array.isArray(karakterChartData)) {
                 karakterChartData.forEach(function (group) {
