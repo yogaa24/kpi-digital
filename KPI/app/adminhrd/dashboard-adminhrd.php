@@ -8,6 +8,7 @@ if (isset($_GET['debug'])) {
 // HANDLER AJAX — HARUS PALING ATAS, SEBELUM OUTPUT HTML APAPUN
 // ============================================================
 session_start();
+date_default_timezone_set('Asia/Jakarta');
 if (!isset($_SESSION['id_user'])) {
     header("Location: index");
     exit();
@@ -138,8 +139,8 @@ function calculateKPI_adm($conn, $user_id, $is_simulation = false) {
 
 function saveKPIHistory_adm($conn, $user_id, $kpi_real, $kpi_sim) {
     $user_id = intval($user_id);
-    $bulan_simpan   = date('Y-m', strtotime('-1 month'));
-    $bulan_sekarang = date('Y-m');
+    $periode_sekarang = new DateTimeImmutable('now', new DateTimeZone('Asia/Jakarta'));
+    $bulan_simpan = $periode_sekarang->modify('first day of this month')->modify('-1 month')->format('Y-m');
     if (!empty($kpi_real['kpi_details'])) {
         $first_kpi_id = $kpi_real['kpi_details'][0]['id'];
         $check_owner  = mysqli_query($conn, "SELECT id_user FROM tb_kpi WHERE id='$first_kpi_id' LIMIT 1");
@@ -150,9 +151,6 @@ function saveKPIHistory_adm($conn, $user_id, $kpi_real, $kpi_sim) {
     }
     $check_table = mysqli_query($conn, "SHOW TABLES LIKE 'tb_kpi_history'");
     if (!$check_table || mysqli_num_rows($check_table) == 0) return false;
-    $check_next = mysqli_query($conn, "SELECT id FROM tb_kpi_history WHERE id_user='$user_id' AND bulan='$bulan_sekarang' AND is_summary=1");
-    if ($check_next && mysqli_num_rows($check_next) > 0) return true;
-
     $current_has_value = kpiHasSavedValue_adm($kpi_real);
     $check_sum = mysqli_query($conn, "SELECT * FROM tb_kpi_history WHERE id_user='$user_id' AND bulan='$bulan_simpan' AND is_summary=1 LIMIT 1");
     $existing_summary = ($check_sum && mysqli_num_rows($check_sum) > 0) ? mysqli_fetch_assoc($check_sum) : null;
@@ -271,7 +269,8 @@ if (isset($_POST['action']) && $_POST['action'] === 'reset_kpi_all_users') {
     $catatan    = $_POST['catatan'] ?? '';
     $total_user = $berhasil + $gagal;
     $reset_by   = $_SESSION['id_user'];
-    $bln        = date('Y-m', strtotime('-1 month'));
+    $bln        = (new DateTimeImmutable('now', new DateTimeZone('Asia/Jakarta')))
+        ->modify('first day of this month')->modify('-1 month')->format('Y-m');
     saveKPIResetLog_adm($conn, $reset_by, $bln, $total_user, $berhasil, $gagal, $catatan);
 
     echo json_encode([

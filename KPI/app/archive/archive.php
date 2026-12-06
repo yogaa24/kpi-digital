@@ -128,11 +128,45 @@ if (!isset($_SESSION['id_user'])) {
     }
 
    // Jika setiap bulan hanya ada 1 archive per user
+$archive_year = isset($_GET['tahun']) && preg_match('/^\\d{4}$/', $_GET['tahun'])
+    ? (int) $_GET['tahun']
+    : 0;
+$archive_years = [];
+$years_result = mysqli_query($conn, "SELECT DISTINCT CAST(SUBSTRING_INDEX(bulan, '/', -1) AS UNSIGNED) AS tahun
+                                    FROM tbar_archive
+                                    WHERE id_user = $id_user
+                                    ORDER BY tahun DESC");
+if ($years_result) {
+    while ($year_row = mysqli_fetch_assoc($years_result)) {
+        $archive_years[] = (int) $year_row['tahun'];
+    }
+}
+$history_years_result = mysqli_query($conn, "SELECT DISTINCT CAST(LEFT(bulan, 4) AS UNSIGNED) AS tahun
+                                            FROM tb_kpi_history
+                                            WHERE id_user = $id_user AND is_summary = 1
+                                            ORDER BY tahun DESC");
+if ($history_years_result) {
+    while ($year_row = mysqli_fetch_assoc($history_years_result)) {
+        $archive_years[] = (int) $year_row['tahun'];
+    }
+}
+$archive_years = array_values(array_unique($archive_years));
+rsort($archive_years);
+if ($archive_year === 0 && !empty($archive_years)) {
+    $archive_year = $archive_years[0];
+}
+$archive_year_sql = $archive_year > 0 ? " AND CAST(SUBSTRING_INDEX(ta.bulan, '/', -1) AS UNSIGNED) = $archive_year" : '';
 $archivec = "SELECT DISTINCT ta.id_archive, ta.bulan, ta.status, ta.reviewed_by, ta.reviewed_at, ta.approved_by, ta.approved_at 
             FROM tbar_archive ta
-            WHERE ta.id_user = $id_user
+            WHERE ta.id_user = $id_user $archive_year_sql
             ORDER BY ta.bulan DESC";
 $getArch = mysqli_query($conn, $archivec);
+$history_year_sql = $archive_year > 0 ? " AND bulan LIKE '" . $archive_year . "-%'" : '';
+$history_query = "SELECT bulan, total_kpi_real, total_kpi_target
+                  FROM tb_kpi_history
+                  WHERE id_user = $id_user AND is_summary = 1 $history_year_sql
+                  ORDER BY bulan DESC";
+$getKPIHistoryArchive = mysqli_query($conn, $history_query);
 
 require_once 'helper/ss_archive_functions.php';
 ensureSSArchiveTables($conn);
@@ -216,6 +250,19 @@ echo '
 
                                 <?php if ($active_tab == 'kpi') { ?>
                                 <!-- TAB KONTEN 1: ARCHIVE KPI -->
+                                <form method="get" action="archive" class="row g-2 align-items-end mb-3">
+                                    <input type="hidden" name="tab" value="kpi">
+                                    <div class="col-auto">
+                                        <label for="filterTahunArchive" class="form-label mb-1">Tahun Archive KPI</label>
+                                        <select id="filterTahunArchive" name="tahun" class="form-select" onchange="this.form.submit()">
+                                            <?php if (empty($archive_years)) { ?>
+                                                <option value="">Belum ada archive</option>
+                                            <?php } else { foreach ($archive_years as $year_option) { ?>
+                                                <option value="<?= $year_option ?>" <?= $archive_year === $year_option ? 'selected' : '' ?>><?= $year_option ?></option>
+                                            <?php } } ?>
+                                        </select>
+                                    </div>
+                                </form>
                                 <div class="table-responsive">
                                     <table id="datatablenya" class="table align-midle table-hover table-bordered">
                                         <thead class="table-dark">
@@ -249,6 +296,36 @@ echo '
                                             <?php $no++; } }?>
                                         </tbody>
                                     </table>
+                                </div>
+
+                                <div class="card border-0 shadow-sm mt-4">
+                                    <div class="card-header bg-light">
+                                        <strong>Riwayat KPI dari Reset Bulanan</strong>
+                                        <div class="small text-muted">Nilai KPI dan rincian poin yang disimpan sebelum data aktif direset.</div>
+                                    </div>
+                                    <div class="table-responsive">
+                                        <table class="table table-hover table-bordered mb-0">
+                                            <thead class="table-dark">
+                                                <tr><th><center>Bulan</center></th><th><center>Nilai KPI</center></th><th><center>Target</center></th><th><center>Detail</center></th></tr>
+                                            </thead>
+                                            <tbody>
+                                                <?php if ($getKPIHistoryArchive && mysqli_num_rows($getKPIHistoryArchive) > 0) {
+                                                    while ($history_row = mysqli_fetch_assoc($getKPIHistoryArchive)) {
+                                                        $history_date = DateTime::createFromFormat('!Y-m', $history_row['bulan']);
+                                                ?>
+                                                <tr>
+                                                    <td><center><?= $history_date ? htmlspecialchars(tmaadfl($history_date->format('m/Y'))) : htmlspecialchars($history_row['bulan']) ?></center></td>
+                                                    <td><center><?= number_format((float)$history_row['total_kpi_real'], 2) ?></center></td>
+                                                    <td><center><?= number_format((float)$history_row['total_kpi_target'], 2) ?></center></td>
+                                                    <td><center><a class="btn btn-success btn-sm" href="archivehistory?bulan=<?= urlencode($history_row['bulan']) ?>" title="Lihat detail KPI"><i class="bi bi-eye"></i></a></center></td>
+                                                </tr>
+                                                <?php }
+                                                } else { ?>
+                                                <tr><td colspan="4" class="text-center text-muted py-3">Belum ada riwayat hasil reset untuk tahun ini.</td></tr>
+                                                <?php } ?>
+                                            </tbody>
+                                        </table>
+                                    </div>
                                 </div>
 
                                 <?php } else { ?>

@@ -44,6 +44,7 @@ $routes = [
     'penilaian-karakter' => 'app/skill-standard/penilaian-karakter.php',
 
     'archive' => 'app/archive/archive.php',
+    'archivehistory' => 'app/archive/archivehistory.php',
     'archiveangdet' => 'app/archive/archiveangdet.php',
     'archiveanggota' => 'app/archive/archiveanggota.php',
     'archiveangpoin' => 'app/archive/archiveangpoin.php',
