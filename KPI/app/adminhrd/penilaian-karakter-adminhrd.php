@@ -424,6 +424,61 @@ function karakterExportAllResults($anggota_rows, $assignment_rows, $assignments_
     }
     $sheet->freezePane('B2');
 
+    // Sertakan jawaban dan fakta dari setiap penilai agar hasil ekspor
+    // menyimpan rincian yang ditampilkan pada panel detail karyawan.
+    $detail_sheet = $spreadsheet->createSheet();
+    $detail_sheet->setTitle('Detail Penilai');
+    $detail_headers = ['Nama Karyawan', 'Departemen', 'Nama Penilai', 'Departemen Penilai', 'Status', 'Waktu Pengisian'];
+    foreach ($questions as $index => $question) {
+        $number = $index + 1;
+        $detail_headers[] = 'Q' . $number . ' - ' . $question['tanya'] . ' (Jawaban)';
+        $detail_headers[] = 'Q' . $number . ' - ' . $question['fakta'] . ' (Fakta)';
+    }
+    foreach (karakterCategories($questions) as $category) {
+        $detail_headers[] = 'Nilai ' . karakterCategoryLabel($category);
+    }
+    $detail_headers[] = 'Nilai Total';
+    $detail_sheet->fromArray($detail_headers, null, 'A1');
+    $detail_sheet->getStyle('A1:' . \PhpOffice\PhpSpreadsheet\Cell\Coordinate::stringFromColumnIndex(count($detail_headers)) . '1')->applyFromArray($dark_header_style);
+
+    $detail_row = 2;
+    foreach ($assignment_rows as $assignment) {
+        $response = karakterScoreResponse($assignment, $questions);
+        $detail_values = [
+            $assignment['nama_dinilai'] ?? '',
+            $assignment['departement_dinilai'] ?? '',
+            $assignment['nama_penilai'] ?? '',
+            $assignment['departement_penilai'] ?? '',
+            $response['submitted'] ? 'Selesai' : 'Belum mengisi',
+            $assignment['submitted_at'] ?? ''
+        ];
+        foreach ($questions as $index => $question) {
+            $number = $index + 1;
+            $detail_values[] = $assignment['q' . $number . '_jawaban'] ?? '';
+            $detail_values[] = $assignment['q' . $number . '_fakta'] ?? '';
+        }
+        foreach (karakterCategories($questions) as $category) {
+            $detail_values[] = $response['submitted'] ? $response['categories'][$category]['score'] : '';
+        }
+        $detail_values[] = $response['submitted'] ? $response['total'] : '';
+        $detail_sheet->fromArray($detail_values, null, 'A' . $detail_row);
+        $detail_row++;
+    }
+
+    $detail_last_col = \PhpOffice\PhpSpreadsheet\Cell\Coordinate::stringFromColumnIndex(count($detail_headers));
+    if ($detail_row > 2) {
+        $detail_sheet->getStyle('A1:' . $detail_last_col . ($detail_row - 1))->applyFromArray($border_style);
+        $detail_sheet->getStyle('A2:' . $detail_last_col . ($detail_row - 1))->getAlignment()
+            ->setVertical(\PhpOffice\PhpSpreadsheet\Style\Alignment::VERTICAL_TOP)
+            ->setWrapText(true);
+        $detail_sheet->setAutoFilter('A1:' . $detail_last_col . ($detail_row - 1));
+    }
+    foreach (range(1, count($detail_headers)) as $column_index) {
+        $column = \PhpOffice\PhpSpreadsheet\Cell\Coordinate::stringFromColumnIndex($column_index);
+        $detail_sheet->getColumnDimension($column)->setWidth($column_index <= 6 ? 22 : 30);
+    }
+    $detail_sheet->freezePane('A2');
+
     $filename = $filename_prefix . '-' . $bulan . '.xlsx';
     header('Content-Type: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
     header('Content-Disposition: attachment; filename="' . $filename . '"');
