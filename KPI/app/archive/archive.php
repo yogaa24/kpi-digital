@@ -298,36 +298,6 @@ echo '
                                     </table>
                                 </div>
 
-                                <div class="card border-0 shadow-sm mt-4">
-                                    <div class="card-header bg-light">
-                                        <strong>Riwayat KPI dari Reset Bulanan</strong>
-                                        <div class="small text-muted">Nilai KPI dan rincian poin yang disimpan sebelum data aktif direset.</div>
-                                    </div>
-                                    <div class="table-responsive">
-                                        <table class="table table-hover table-bordered mb-0">
-                                            <thead class="table-dark">
-                                                <tr><th><center>Bulan</center></th><th><center>Nilai KPI</center></th><th><center>Target</center></th><th><center>Detail</center></th></tr>
-                                            </thead>
-                                            <tbody>
-                                                <?php if ($getKPIHistoryArchive && mysqli_num_rows($getKPIHistoryArchive) > 0) {
-                                                    while ($history_row = mysqli_fetch_assoc($getKPIHistoryArchive)) {
-                                                        $history_date = DateTime::createFromFormat('!Y-m', $history_row['bulan']);
-                                                ?>
-                                                <tr>
-                                                    <td><center><?= $history_date ? htmlspecialchars(tmaadfl($history_date->format('m/Y'))) : htmlspecialchars($history_row['bulan']) ?></center></td>
-                                                    <td><center><?= number_format((float)$history_row['total_kpi_real'], 2) ?></center></td>
-                                                    <td><center><?= number_format((float)$history_row['total_kpi_target'], 2) ?></center></td>
-                                                    <td><center><a class="btn btn-success btn-sm" href="archivehistory?bulan=<?= urlencode($history_row['bulan']) ?>" title="Lihat detail KPI"><i class="bi bi-eye"></i></a></center></td>
-                                                </tr>
-                                                <?php }
-                                                } else { ?>
-                                                <tr><td colspan="4" class="text-center text-muted py-3">Belum ada riwayat hasil reset untuk tahun ini.</td></tr>
-                                                <?php } ?>
-                                            </tbody>
-                                        </table>
-                                    </div>
-                                </div>
-
                                 <?php } else { ?>
                                 <!-- TAB KONTEN 2: ARCHIVE SKILL STANDARD -->
                                 <div class="table-responsive">

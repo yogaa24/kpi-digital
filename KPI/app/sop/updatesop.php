@@ -7,6 +7,12 @@ if (!isset($_SESSION['id_user'])) {
 
 require 'helper/config.php';
 require 'helper/getUser.php';
+require_once 'helper/sop_approval.php';
+require_once 'helper/checkAdmin.php';
+sopEnsureApprovalSchema($conn);
+$sop_departments = sopGetDepartments($conn);
+$viewer_id = (int)$_SESSION['id_user'];
+$viewer_is_admin_hrd = isAdminHRD();
 
 // Handle Delete SOP
 if (isset($_GET['delete_sop'])) {
@@ -36,6 +42,11 @@ if (isset($_POST['submitsop']) && !empty($_FILES['file']['name'])) {
     $tipe  = mysqli_real_escape_string($conn, trim($user_dept));
     $iska  = isset($_POST['inlineCheckbox1']) ? 1 : 0;
     $ispri = isset($_POST['inlineCheckbox2']) ? 1 : 0;
+    $scope_type = ($_POST['approval_scope'] ?? 'department') === 'all' ? 'all' : 'department';
+    $selected_departments = array_values(array_unique(array_filter(array_map('trim', $_POST['approval_departments'] ?? []))));
+    if ($scope_type === 'department' && !$selected_departments) $selected_departments = [$user_dept];
+    $selected_departments = array_values(array_intersect($selected_departments, $sop_departments));
+    if ($scope_type === 'department' && !$selected_departments) $selected_departments = [$user_dept];
 
     $ext = strtolower(pathinfo($_FILES['file']['name'], PATHINFO_EXTENSION));
     if ($ext !== 'pdf') {
@@ -56,9 +67,21 @@ if (isset($_POST['submitsop']) && !empty($_FILES['file']['name'])) {
 
             $targetpath = $targetdir . $clean_name;
             if (move_uploaded_file($_FILES['file']['tmp_name'], $targetpath)) {
-                $sql_insert = "INSERT INTO tb_sop (nama_sop, kode_sop, tipe_sop, namafile_sop, is_karisma, is_prioritas)
-                               VALUES ('$nama', '$kode', '$tipe', '$clean_name', $iska, $ispri)";
+                $creator_id = (int)$_SESSION['id_user'];
+                $sql_insert = "INSERT INTO tb_sop (nama_sop, kode_sop, tipe_sop, namafile_sop, is_karisma, is_prioritas, created_by)
+                               VALUES ('$nama', '$kode', '$tipe', '$clean_name', $iska, $ispri, $creator_id)";
                 if (mysqli_query($conn, $sql_insert)) {
+                    $new_sop_id = (int)mysqli_insert_id($conn);
+                    if ($scope_type === 'all') {
+                        mysqli_query($conn, "INSERT INTO tb_sop_approval_scope (id_sop, scope_type, department) VALUES ($new_sop_id, 'all', '')");
+                    } else {
+                        $scope_stmt = mysqli_prepare($conn, "INSERT INTO tb_sop_approval_scope (id_sop, scope_type, department) VALUES (?, 'department', ?)");
+                        if ($scope_stmt) foreach ($selected_departments as $selected_department) {
+                            mysqli_stmt_bind_param($scope_stmt, 'is', $new_sop_id, $selected_department);
+                            mysqli_stmt_execute($scope_stmt);
+                        }
+                        if ($scope_stmt) mysqli_stmt_close($scope_stmt);
+                    }
                     echo "<script>alert('SOP berhasil diupload!'); window.location.href='updatesop';</script>";
                     exit();
                 } else {
@@ -235,6 +258,7 @@ $user_dept     = !empty($departement) ? $departement : (!empty($bagian) ? $bagia
                                             <th style="width: 150px;">Departemen</th>
                                             <th style="width: 180px;">Kategori SOP</th>
                                             <th style="width: 180px;">File Dokumen</th>
+                                            <th style="width: 220px;">Cakupan & Persetujuan</th>
                                             <th class="text-center" style="width: 120px;">Aksi</th>
                                         </tr>
                                     </thead>
@@ -242,9 +266,14 @@ $user_dept     = !empty($departement) ? $departement : (!empty($bagian) ? $bagia
                                         <?php 
                                         $no = 1;
                                         mysqli_data_seek($resultsop, 0);
+                                        $approval_modals = [];
                                         while ($row = mysqli_fetch_assoc($resultsop)) { 
                                             $file_sop_path = "assets/pdf/sop/" . $row['namafile_sop'];
                                             $file_exists   = file_exists($file_sop_path);
+                                            $approval_summary = sopGetApprovalSummary($conn, (int)$row['id_sop']);
+                                            // Records created before creator tracking have no owner; allow their visible SOP managers to inspect their progress.
+                                            $can_view_approval_people = $viewer_is_admin_hrd || ((int)($row['created_by'] ?? 0) === $viewer_id) || empty($row['created_by']);
+                                            $approval_people = $can_view_approval_people ? sopGetApprovalPeople($conn, (int)$row['id_sop']) : null;
                                         ?>
                                             <tr>
                                                 <td class="text-center text-muted fw-semibold"><?= $no++ ?></td>
@@ -285,6 +314,17 @@ $user_dept     = !empty($departement) ? $departement : (!empty($bagian) ? $bagia
                                                         </span>
                                                     <?php endif; ?>
                                                 </td>
+                                                <td>
+                                                    <div class="small text-muted mb-1"><?= htmlspecialchars(implode(', ', $approval_summary['departments']) ?: 'Belum diatur') ?></div>
+                                                    <span class="badge <?= $approval_summary['total'] > 0 && $approval_summary['approved'] >= $approval_summary['total'] ? 'bg-success' : 'bg-warning text-dark' ?>">
+                                                        <?= $approval_summary['approved'] ?> / <?= $approval_summary['total'] ?> menyetujui
+                                                    </span>
+                                                    <?php if ($can_view_approval_people): ?>
+                                                        <button type="button" class="btn btn-link btn-sm p-0 d-block mt-1" data-bs-toggle="modal" data-bs-target="#approvalPeople<?= (int)$row['id_sop'] ?>">
+                                                            Lihat daftar pengguna
+                                                        </button>
+                                                    <?php endif; ?>
+                                                </td>
                                                 <td class="text-center">
                                                     <div class="btn-group btn-group-sm" role="group">
                                                         <?php if ($file_exists): ?>
@@ -310,10 +350,53 @@ $user_dept     = !empty($departement) ? $departement : (!empty($bagian) ? $bagia
                                                     </div>
                                                 </td>
                                             </tr>
+                                            <?php if ($can_view_approval_people): ?>
+                                                <?php ob_start(); ?>
+                                                <div class="modal fade" id="approvalPeople<?= (int)$row['id_sop'] ?>" tabindex="-1" aria-hidden="true">
+                                                    <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
+                                                        <div class="modal-content">
+                                                            <div class="modal-header">
+                                                                <h5 class="modal-title">Status persetujuan: <?= htmlspecialchars($row['kode_sop'] . ' - ' . $row['nama_sop']) ?></h5>
+                                                                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Tutup"></button>
+                                                            </div>
+                                                            <div class="modal-body">
+                                                                <div class="mb-3 text-muted small">Sudah menyetujui: <?= $approval_summary['approved'] ?> dari <?= $approval_summary['total'] ?> pengguna.</div>
+                                                                <div class="table-responsive">
+                                                                    <table class="table table-sm table-striped align-middle">
+                                                                        <thead><tr><th>Nama</th><th>Departemen</th><th>Status</th><th>Waktu persetujuan</th></tr></thead>
+                                                                        <tbody>
+                                                                            <?php if ($approval_people && mysqli_num_rows($approval_people) > 0): ?>
+                                                                                <?php while ($person = mysqli_fetch_assoc($approval_people)): ?>
+                                                                                    <tr>
+                                                                                        <td><?= htmlspecialchars($person['nama_lngkp'] ?: $person['username']) ?></td>
+                                                                                        <td><?= htmlspecialchars($person['departement'] ?: '-') ?></td>
+                                                                                        <td>
+                                                                                            <?php if (!empty($person['approved_at'])): ?>
+                                                                                                <span class="badge bg-success">Sudah menyetujui</span>
+                                                                                            <?php else: ?>
+                                                                                                <span class="badge bg-warning text-dark">Belum menyetujui</span>
+                                                                                            <?php endif; ?>
+                                                                                        </td>
+                                                                                        <td><?= !empty($person['approved_at']) ? htmlspecialchars($person['approved_at']) : '-' ?></td>
+                                                                                    </tr>
+                                                                                <?php endwhile; ?>
+                                                                            <?php else: ?>
+                                                                                <tr><td colspan="4" class="text-center text-muted py-3">Belum ada pengguna pada cakupan persetujuan ini.</td></tr>
+                                                                            <?php endif; ?>
+                                                                        </tbody>
+                                                                    </table>
+                                                                </div>
+                                                            </div>
+                                                        </div>
+                                                    </div>
+                                                </div>
+                                                <?php $approval_modals[] = ob_get_clean(); ?>
+                                            <?php endif; ?>
                                         <?php } ?>
                                     </tbody>
                                 </table>
                             </div>
+                            <?php foreach ($approval_modals as $approval_modal) { echo $approval_modal; } ?>
                         </div>
                     </div>
                 </div>
@@ -360,6 +443,23 @@ $user_dept     = !empty($departement) ? $departement : (!empty($bagian) ? $bagia
                                 <div class="form-text">Pastikan kode SOP unik dan belum pernah digunakan sebelumnya.</div>
                             </div>
                             <div class="mb-3">
+                                <label class="form-label fw-semibold d-block">Siapa yang wajib menyetujui?</label>
+                                <div class="form-check">
+                                    <input class="form-check-input" type="radio" name="approval_scope" id="scopeDepartment" value="department" checked>
+                                    <label class="form-check-label" for="scopeDepartment">Departemen tertentu</label>
+                                </div>
+                                <div class="form-check mb-2">
+                                    <input class="form-check-input" type="radio" name="approval_scope" id="scopeAll" value="all">
+                                    <label class="form-check-label" for="scopeAll">Semua pengguna di seluruh departemen</label>
+                                </div>
+                                <select class="form-select" name="approval_departments[]" id="approvalDepartments" multiple size="5" required>
+                                    <?php foreach ($sop_departments as $department): ?>
+                                        <option value="<?= htmlspecialchars($department, ENT_QUOTES) ?>" <?= strcasecmp($department, $user_dept) === 0 ? 'selected' : '' ?>><?= htmlspecialchars($department) ?></option>
+                                    <?php endforeach; ?>
+                                </select>
+                                <div class="form-text">Pilih satu atau beberapa departemen. Cakupan ini menentukan pengguna yang harus membaca dan menyetujui.</div>
+                            </div>
+                            <div class="mb-3">
                                 <label for="namasop" class="form-label fw-semibold">Nama SOP <span class="text-danger">*</span></label>
                                 <input type="text" class="form-control" name="namasop" id="namasop" placeholder="Contoh: SOP Membuat Sales Program" required>
                             </div>
@@ -404,6 +504,9 @@ $user_dept     = !empty($departement) ? $departement : (!empty($bagian) ? $bagia
     <!-- DataTables & Dynamic Preview Script -->
     <script type="text/javascript">
         $(document).ready(function() {
+            $('input[name="approval_scope"]').on('change', function() {
+                $('#approvalDepartments').prop('disabled', this.value === 'all');
+            });
             $('#tableSOP').DataTable({
                 responsive: true,
                 language: {

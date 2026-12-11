@@ -8,7 +8,23 @@
 
         require 'helper/config.php';
         require 'helper/getUser.php';
-        require 'helper/getSOP.php';
+        require_once 'helper/sop_approval.php';
+        sopEnsureApprovalSchema($conn);
+        $resultsop = sopGetUserSopList($conn, (int)$_SESSION['id_user'], $departement);
+    }
+
+    $sop_notice = '';
+    if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['approve_sop'])) {
+        $approval_sop_id = (int)($_POST['id_sop'] ?? 0);
+        $existing_approval = $approval_sop_id > 0 ? sopGetUserApprovalState($conn, $approval_sop_id, (int)$_SESSION['id_user']) : null;
+        if ($approval_sop_id > 0 && !$existing_approval && sopUserIsInScope($conn, $approval_sop_id, $departement)) {
+            $stmt = mysqli_prepare($conn, "INSERT INTO tb_sop_approval (id_sop, id_user, read_at, approved_at) VALUES (?, ?, NOW(), NOW()) ON DUPLICATE KEY UPDATE read_at=NOW(), approved_at=NOW()");
+            mysqli_stmt_bind_param($stmt, 'ii', $approval_sop_id, $_SESSION['id_user']);
+            $sop_notice = mysqli_stmt_execute($stmt) ? 'Persetujuan SOP berhasil dicatat.' : 'Persetujuan gagal disimpan. Silakan coba lagi.';
+            mysqli_stmt_close($stmt);
+        } else {
+            $sop_notice = 'Anda tidak termasuk dalam cakupan persetujuan SOP ini.';
+        }
     }
 
 ?>
@@ -83,12 +99,20 @@
             </div>
             <div class="app-content pb-5">
                 <div class="container-fluid">
+                    <?php if ($sop_notice !== ''): ?>
+                        <div class="alert alert-info alert-dismissible fade show" role="alert">
+                            <?= htmlspecialchars($sop_notice) ?>
+                            <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
+                        </div>
+                    <?php endif; ?>
                     <div class="row g-3">
                         <?php 
                         $has_data = false;
                         while($row = mysqli_fetch_assoc($resultsop)){ 
                             $has_data = true;
                             $file_path = "assets/pdf/sop/" . $row['namafile_sop'];
+                            $approval_in_scope = sopUserIsInScope($conn, (int)$row['id_sop'], $departement);
+                            $approval_state = !empty($row['user_approved_at']) ? ['approved_at' => $row['user_approved_at']] : null;
                         ?>
                             <div class="col-12 col-sm-6 col-md-4 col-lg-3">
                                 <div class="card h-100 border-0 shadow-sm rounded-3 hover-shadow transition">
@@ -101,6 +125,15 @@
                                         <button type="button" class="btn btn-outline-primary btn-sm w-100 mt-auto" data-bs-toggle="modal" data-bs-target="#openSOP<?= $row['id_sop'] ?>">
                                             <i class="bi bi-file-earmark-pdf me-1"></i> Buka SOP
                                         </button>
+                                        <?php if ($approval_in_scope): ?>
+                                            <div class="mt-2 text-center">
+                                                <?php if ($approval_state): ?>
+                                                    <span class="badge bg-success"><i class="bi bi-check-circle me-1"></i>Sudah menyetujui</span>
+                                                <?php else: ?>
+                                                    <span class="badge bg-warning text-dark"><i class="bi bi-exclamation-circle me-1"></i>Menunggu persetujuan</span>
+                                                <?php endif; ?>
+                                            </div>
+                                        <?php endif; ?>
                                     </div>
                                 </div>
                             </div>
@@ -122,6 +155,19 @@
                                         <div class="modal-body p-0" style="background-color: #525659;">
                                             <iframe src="<?= htmlspecialchars($file_path) ?>" width="100%" height="700px" style="border: none;"></iframe>
                                         </div>
+                                        <?php if ($approval_in_scope): ?>
+                                            <div class="modal-footer">
+                                                <?php if ($approval_state): ?>
+                                                    <div class="me-auto text-success small"><i class="bi bi-check-circle me-1"></i>Persetujuan Anda tercatat pada <?= htmlspecialchars($approval_state['approved_at']) ?></div>
+                                                <?php else: ?>
+                                                    <div class="me-auto small text-muted">Dengan menyetujui, Anda menyatakan telah membaca dan memahami SOP ini.</div>
+                                                    <form method="post">
+                                                        <input type="hidden" name="id_sop" value="<?= (int)$row['id_sop'] ?>">
+                                                        <button type="submit" name="approve_sop" value="1" class="btn btn-success"><i class="bi bi-check2-circle me-1"></i>Saya sudah membaca dan menyetujui</button>
+                                                    </form>
+                                                <?php endif; ?>
+                                            </div>
+                                        <?php endif; ?>
                                     </div>
                                 </div>
                             </div>
