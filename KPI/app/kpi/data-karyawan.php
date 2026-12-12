@@ -14,10 +14,11 @@ require 'helper/checkAdmin.php';
 requireAdminHRDOrDirektur();
 
 // Hitung statistik ringkas untuk overview Direktur
-$total_karyawan_res = mysqli_query($conn, "SELECT COUNT(*) as total FROM tb_users WHERE username NOT IN ('itboy', 'adminhrd', 'backdoor_admin')");
+$active_employee_filter = "UPPER(TRIM(COALESCE(status_karyawan, 'AKTIF'))) = 'AKTIF' AND (status IS NULL OR status = 1)";
+$total_karyawan_res = mysqli_query($conn, "SELECT COUNT(*) as total FROM tb_users WHERE $active_employee_filter AND username NOT IN ('itboy', 'adminhrd', 'backdoor_admin')");
 $total_karyawan = ($total_karyawan_res) ? (mysqli_fetch_assoc($total_karyawan_res)['total'] ?? 0) : 0;
 
-$total_dept_res = mysqli_query($conn, "SELECT COUNT(DISTINCT departement) as total FROM tb_users WHERE departement IS NOT NULL AND departement != '' AND username NOT IN ('itboy', 'adminhrd')");
+$total_dept_res = mysqli_query($conn, "SELECT COUNT(DISTINCT departement) as total FROM tb_users WHERE $active_employee_filter AND departement IS NOT NULL AND departement != '' AND username NOT IN ('itboy', 'adminhrd')");
 $total_dept = ($total_dept_res) ? (mysqli_fetch_assoc($total_dept_res)['total'] ?? 0) : 0;
 
 $periode_aktif = date('F Y');

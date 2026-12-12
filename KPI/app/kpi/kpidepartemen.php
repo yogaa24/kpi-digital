@@ -261,7 +261,7 @@ if ($isAllDeptViewer) {
     $nama_kadep  = mysqli_real_escape_string($conn, $nama_lngkp);
 
     // Ambil semua departemen yang dimiliki user kadep ini
-    $sqlDeptKadep = "SELECT DISTINCT departement FROM tb_users WHERE nama_lngkp = '$nama_kadep' AND departement IS NOT NULL AND departement != ''";
+    $sqlDeptKadep = "SELECT DISTINCT departement FROM tb_users WHERE nama_lngkp = '$nama_kadep' AND departement IS NOT NULL AND departement != '' AND (status_karyawan = 'AKTIF' OR (status_karyawan IS NULL AND status = 1))";
     $resultDeptKadep = mysqli_query($conn, $sqlDeptKadep);
     $deptList = [];
     while ($rowDK = mysqli_fetch_assoc($resultDeptKadep)) {

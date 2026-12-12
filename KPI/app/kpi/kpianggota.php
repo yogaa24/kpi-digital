@@ -69,7 +69,7 @@ if (!isset($_SESSION['id_user'])) {
         $backUrl = $_GET['from'];
     }
 
-    $sqlang = "SELECT * FROM tb_users WHERE id='$id_sf'";
+    $sqlang = "SELECT * FROM tb_users WHERE id='$id_sf' AND UPPER(TRIM(COALESCE(status_karyawan, 'AKTIF'))) = 'AKTIF' AND (status IS NULL OR status = 1)";
     $resulasft = mysqli_query($conn, $sqlang);
     $nama_lngkpan = '';
     $nikan = '';

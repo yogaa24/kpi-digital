@@ -13,18 +13,56 @@ sopEnsureApprovalSchema($conn);
 $sop_departments = sopGetDepartments($conn);
 $viewer_id = (int)$_SESSION['id_user'];
 $viewer_is_admin_hrd = isAdminHRD();
+$viewer_level = (int)($leveel ?? $_SESSION['level'] ?? 0);
+$viewer_name = trim((string)($nama_lngkp ?? $_SESSION['nama_lngkp'] ?? ''));
+$viewer_is_director = $viewer_level >= 5 && !$viewer_is_admin_hrd;
+$viewer_is_broad_viewer = $viewer_is_admin_hrd || $viewer_is_director;
+$visible_uploader_ids = [];
+$viewer_safe_name = mysqli_real_escape_string($conn, $viewer_name);
+$viewer_safe_id = $viewer_id;
+$viewer_is_kadep = $viewer_level === 4;
+$viewer_is_manager = $viewer_level === 3;
+$viewer_department_safe = mysqli_real_escape_string($conn, trim((string)$departement));
+
+// Determine the uploaders this user is allowed to manage. Authorization is reused
+// for the listing and destructive actions below.
+$visible_sop_condition = '1=0';
+if ($viewer_is_broad_viewer) {
+    $visible_sop_condition = '1=1';
+} elseif ($viewer_is_kadep && $viewer_department_safe !== '') {
+    $visible_sop_condition = "(s.created_by = $viewer_safe_id OR EXISTS (
+        SELECT 1 FROM tb_users uploader
+        WHERE uploader.id = s.created_by
+          AND uploader.departement = '$viewer_department_safe'
+          AND (uploader.status_karyawan = 'AKTIF' OR (uploader.status_karyawan IS NULL AND uploader.status = 1))
+    ))";
+} else {
+    $supervised_uploaders = [];
+    if ($viewer_name !== '') {
+        $name_safe = mysqli_real_escape_string($conn, $viewer_name);
+        $uploader_result = mysqli_query($conn, "SELECT id FROM tb_users WHERE atasan = '$name_safe' AND (status_karyawan = 'AKTIF' OR (status_karyawan IS NULL AND status = 1))");
+        if ($uploader_result) while ($uploader = mysqli_fetch_assoc($uploader_result)) $supervised_uploaders[] = (int)$uploader['id'];
+        $reviewer_result = mysqli_query($conn, "SELECT id FROM tb_users WHERE FIND_IN_SET('$name_safe', REPLACE(COALESCE(penilai, ''), ', ', ',')) > 0 AND (status_karyawan = 'AKTIF' OR (status_karyawan IS NULL AND status = 1))");
+        if ($reviewer_result) while ($uploader = mysqli_fetch_assoc($reviewer_result)) $supervised_uploaders[] = (int)$uploader['id'];
+    }
+    $supervised_uploaders = array_values(array_unique($supervised_uploaders));
+    $visible_uploader_ids = $supervised_uploaders;
+    $visible_sop_condition = "s.created_by = $viewer_safe_id";
+    if ($supervised_uploaders) $visible_sop_condition .= ' OR s.created_by IN (' . implode(',', $supervised_uploaders) . ')';
+    $visible_sop_condition = "($visible_sop_condition)";
+}
 
 // Handle Delete SOP
 if (isset($_GET['delete_sop'])) {
     $id_del = (int)$_GET['delete_sop'];
-    $q_file = mysqli_query($conn, "SELECT namafile_sop FROM tb_sop WHERE id_sop = $id_del");
+    $q_file = mysqli_query($conn, "SELECT s.namafile_sop FROM tb_sop s WHERE s.id_sop = $id_del AND $visible_sop_condition LIMIT 1");
     if ($f_data = mysqli_fetch_assoc($q_file)) {
         $filepath = "assets/pdf/sop/" . $f_data['namafile_sop'];
         if (file_exists($filepath)) {
             @unlink($filepath);
         }
+        mysqli_query($conn, "DELETE FROM tb_sop WHERE id_sop = $id_del");
     }
-    mysqli_query($conn, "DELETE FROM tb_sop WHERE id_sop = $id_del");
     echo "<script>alert('SOP berhasil dihapus.'); window.location.href='updatesop';</script>";
     exit();
 }
@@ -95,16 +133,16 @@ if (isset($_POST['submitsop']) && !empty($_FILES['file']['name'])) {
 }
 
 // Data SOP & Statistik
-$resultsop     = mysqli_query($conn, "SELECT * FROM tb_sop ORDER BY id_sop DESC");
+$resultsop     = mysqli_query($conn, "SELECT s.* FROM tb_sop s WHERE $visible_sop_condition ORDER BY s.id_sop DESC");
 $total_sop     = mysqli_num_rows($resultsop);
 
-$q_karisma     = mysqli_query($conn, "SELECT COUNT(*) as jml FROM tb_sop WHERE is_karisma = 1");
+$q_karisma     = mysqli_query($conn, "SELECT COUNT(*) as jml FROM tb_sop s WHERE is_karisma = 1 AND $visible_sop_condition");
 $jml_karisma   = mysqli_fetch_assoc($q_karisma)['jml'] ?? 0;
 
-$q_prioritas   = mysqli_query($conn, "SELECT COUNT(*) as jml FROM tb_sop WHERE is_prioritas = 1");
+$q_prioritas   = mysqli_query($conn, "SELECT COUNT(*) as jml FROM tb_sop s WHERE is_prioritas = 1 AND $visible_sop_condition");
 $jml_prioritas = mysqli_fetch_assoc($q_prioritas)['jml'] ?? 0;
 
-$q_dept        = mysqli_query($conn, "SELECT COUNT(DISTINCT tipe_sop) as jml FROM tb_sop");
+$q_dept        = mysqli_query($conn, "SELECT COUNT(DISTINCT s.tipe_sop) as jml FROM tb_sop s WHERE $visible_sop_condition");
 $jml_dept      = mysqli_fetch_assoc($q_dept)['jml'] ?? 0;
 
 $user_dept     = !empty($departement) ? $departement : (!empty($bagian) ? $bagian : 'Umum');
@@ -272,7 +310,13 @@ $user_dept     = !empty($departement) ? $departement : (!empty($bagian) ? $bagia
                                             $file_exists   = file_exists($file_sop_path);
                                             $approval_summary = sopGetApprovalSummary($conn, (int)$row['id_sop']);
                                             // Records created before creator tracking have no owner; allow their visible SOP managers to inspect their progress.
-                                            $can_view_approval_people = $viewer_is_admin_hrd || ((int)($row['created_by'] ?? 0) === $viewer_id) || empty($row['created_by']);
+                                            $creator_id = (int)($row['created_by'] ?? 0);
+                                            $creator_check = mysqli_query($conn, "SELECT nama_lngkp FROM tb_users WHERE id = $creator_id LIMIT 1");
+                                            $creator_row = $creator_check ? mysqli_fetch_assoc($creator_check) : null;
+                                            $creator_name = trim((string)($creator_row['nama_lngkp'] ?? ''));
+                                            $is_creator = $creator_id > 0 ? ($creator_id === $viewer_id) : ($creator_name !== '' && strcasecmp($creator_name, $viewer_name) === 0);
+                                            $is_direct_supervisor = in_array($creator_id, $visible_uploader_ids, true);
+                                            $can_view_approval_people = $viewer_is_broad_viewer || $is_creator || $is_direct_supervisor || $viewer_is_kadep || $viewer_is_manager;
                                             $approval_people = $can_view_approval_people ? sopGetApprovalPeople($conn, (int)$row['id_sop']) : null;
                                         ?>
                                             <tr>
