@@ -107,7 +107,7 @@ function exchangePortalSsoCode($config, $code, $verifier)
 function findKpiSsoUser(mysqli $conn, $authSource, $subject)
 {
     $stmt = mysqli_prepare($conn,
-        'SELECT u.id, u.username, u.nama_lngkp, u.bagian, u.jabatan, u.level, u.status, u.status_karyawan
+        'SELECT u.id, u.username, u.nama_lngkp, u.bagian, u.jabatan, u.level, u.status, u.status_karyawan, u.user_kpi
          FROM tb_sso_identity s INNER JOIN tb_users u ON u.id = s.local_user_id
          WHERE s.provider = ? AND s.external_sub = ? AND s.local_auth_table = ? LIMIT 1');
     if (!$stmt) return null;
@@ -124,7 +124,7 @@ function findKpiSsoUser(mysqli $conn, $authSource, $subject)
 function findKpiUserByUsername(mysqli $conn, $username)
 {
     $stmt = mysqli_prepare($conn,
-        'SELECT id, username, nama_lngkp, bagian, jabatan, level, status, status_karyawan
+        'SELECT id, username, nama_lngkp, bagian, jabatan, level, status, status_karyawan, user_kpi
          FROM tb_users WHERE username = ? LIMIT 1');
     if (!$stmt) return null;
     mysqli_stmt_bind_param($stmt, 's', $username);
@@ -319,6 +319,9 @@ function finishPortalSso(mysqli $conn)
     }
     if (!$account) {
         portalSsoFail('Akun KPI belum dipetakan atau tidak tersedia. Hubungi administrator.');
+    }
+    if ((int) ($account['user_kpi'] ?? 0) !== 1) {
+        portalSsoFail('Akun Anda belum diberi akses ke aplikasi KPI. Hubungi administrator.');
     }
     if (($account['status_karyawan'] ?? 'AKTIF') === 'NONAKTIF' ||
         (isset($account['status']) && (int) $account['status'] === 0)) {

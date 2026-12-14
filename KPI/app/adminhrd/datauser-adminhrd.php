@@ -23,7 +23,7 @@ if ($user_data['level'] != 7) {
 
 // Ambil semua data user dan pisahkan berdasarkan status aktif / nonaktif
 $sql_users = "SELECT * FROM tb_users
-              WHERE username != 'itboy'
+              WHERE username != 'itboy' AND user_kpi = 1
               ORDER BY nama_lngkp ASC";
 $result_users = mysqli_query($conn, $sql_users);
 
@@ -59,16 +59,12 @@ function getLevelNameLabel($level) {
 if (isset($_GET['delete'])) {
     $id_delete = mysqli_real_escape_string($conn, $_GET['delete']);
 
-    // Delete dari tb_users
-    mysqli_query($conn, "DELETE FROM tb_users WHERE id = '$id_delete'");
+    // Accounts are shared with other applications; revoke KPI access instead of
+    // deleting the global identity or its historical KPI data.
+    mysqli_query($conn, "UPDATE tb_users SET user_kpi = 0 WHERE id = '$id_delete'");
     
-    // Delete dari db_simulasi - tb_bobotkpi
-    mysqli_query($conn_sim, "DELETE FROM tb_bobotkpi WHERE id_user = '$id_delete'");
-    
-    // Delete dari db_simulasi - tb_kpi
-    mysqli_query($conn_sim, "DELETE FROM tb_kpi WHERE id_user = '$id_delete'");
-    
-    echo "<script>alert('User berhasil dihapus'); window.location.href='datauser-adminhrd';</script>";
+    echo "<script>alert('Akses user ke KPI berhasil dicabut. Akun aplikasi lain tetap tersedia.'); window.location.href='datauser-adminhrd';</script>";
+    exit();
 }
 
 // Handle Edit
@@ -99,7 +95,7 @@ if (isset($_POST['edit_user'])) {
                    penilai = '$penilai',
                    level = '$level',
                    status_karyawan = '$status_karyawan',
-                   status = '$status_num'
+                   status = '$status_num',
                    WHERE id = '$id_edit'";
 
     if (mysqli_query($conn, $sql_update)) {
@@ -154,8 +150,8 @@ $penilai = is_array($_POST['penilai']) ? mysqli_real_escape_string($conn, $_POST
             $hashedPassword = mysqli_real_escape_string($conn, hashUserPassword($password));
 
             // Insert ke tb_users
-            $sql_insert = "INSERT INTO tb_users (`username`, `password`, `level`, `nama_lngkp`, `nik`, `bagian`, `departement`, `jabatan`, `atasan`, `penilai`, `status_karyawan`, `status`)
-                          VALUES ('$username','$hashedPassword','$level','$namalengkap','$nik','$bagian','$departemen','$jabatan','$atasan','$penilai','$status_karyawan','$status_num')";
+            $sql_insert = "INSERT INTO tb_users (`username`, `password`, `level`, `nama_lngkp`, `nik`, `bagian`, `departement`, `jabatan`, `atasan`, `penilai`, `status_karyawan`, `status`, `user_kpi`)
+                          VALUES ('$username','$hashedPassword','$level','$namalengkap','$nik','$bagian','$departemen','$jabatan','$atasan','$penilai','$status_karyawan','$status_num',1)";
             
             if (mysqli_query($conn, $sql_insert)) {
                 // Ambil ID user yang baru dibuat
@@ -357,8 +353,8 @@ $penilai = is_array($_POST['penilai']) ? mysqli_real_escape_string($conn, $_POST
                                                                     
                                                                     <a href="?delete=<?= $user['id'] ?>" 
                                                                     class="btn btn-sm btn-danger"
-                                                                    onclick="return confirm('Yakin ingin menghapus user ini?')"
-                                                                    title="Hapus User">
+                                                                    onclick="return confirm('Cabut akses user ini dari KPI? Akun di aplikasi lain tetap tersedia.')"
+                                                                    title="Cabut Akses KPI">
                                                                         <i class="bi bi-trash"></i>
                                                                     </a>
                                                                 </center>
@@ -426,8 +422,8 @@ $penilai = is_array($_POST['penilai']) ? mysqli_real_escape_string($conn, $_POST
                                                                     
                                                                     <a href="?delete=<?= $user['id'] ?>" 
                                                                     class="btn btn-sm btn-danger"
-                                                                    onclick="return confirm('Yakin ingin menghapus user ini?')"
-                                                                    title="Hapus User">
+                                                                    onclick="return confirm('Cabut akses user ini dari KPI? Akun di aplikasi lain tetap tersedia.')"
+                                                                    title="Cabut Akses KPI">
                                                                         <i class="bi bi-trash"></i>
                                                                     </a>
                                                                 </center>
