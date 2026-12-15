@@ -8,14 +8,28 @@
 
         require 'helper/config.php';
         require 'helper/getUser.php';
-        
+        require_once 'helper/sop_approval.php';
+        sopEnsureApprovalSchema($conn);
         $filter_dept = isset($_GET['dept']) ? mysqli_real_escape_string($conn, trim($_GET['dept'])) : '';
-        if (!empty($filter_dept)) {
-            $resultsop = mysqli_query($conn, "SELECT * FROM tb_sop WHERE tipe_sop = '$filter_dept' ORDER BY id_sop DESC");
-        } else {
-            $resultsop = mysqli_query($conn, "SELECT * FROM tb_sop ORDER BY tipe_sop ASC, id_sop DESC");
-        }
         $list_dept = mysqli_query($conn, "SELECT DISTINCT tipe_sop FROM tb_sop WHERE tipe_sop != '' ORDER BY tipe_sop ASC");
+    }
+
+    $sop_notice = '';
+    if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['approve_sop'])) {
+        $approval_sop_id = (int)($_POST['id_sop'] ?? 0);
+        if ($approval_sop_id > 0 && sopUserIsInScope($conn, $approval_sop_id, $departement)) {
+            $stmt = mysqli_prepare($conn, "INSERT INTO tb_sop_approval (id_sop, id_user, read_at, approved_at) VALUES (?, ?, NOW(), NOW()) ON DUPLICATE KEY UPDATE read_at=NOW(), approved_at=NOW()");
+            mysqli_stmt_bind_param($stmt, 'ii', $approval_sop_id, $_SESSION['id_user']);
+            $sop_notice = mysqli_stmt_execute($stmt) ? 'Persetujuan SOP berhasil dicatat.' : 'Persetujuan gagal disimpan. Silakan coba lagi.';
+            mysqli_stmt_close($stmt);
+        } else {
+            $sop_notice = 'Anda tidak termasuk dalam cakupan persetujuan SOP ini.';
+        }
+    }
+    if (!empty($filter_dept)) {
+        $resultsop = mysqli_query($conn, "SELECT s.*, a.approved_at AS user_approved_at FROM tb_sop s LEFT JOIN tb_sop_approval a ON a.id_sop=s.id_sop AND a.id_user=" . (int)$_SESSION['id_user'] . " WHERE s.tipe_sop='$filter_dept' ORDER BY s.id_sop DESC");
+    } else {
+        $resultsop = mysqli_query($conn, "SELECT s.*, a.approved_at AS user_approved_at FROM tb_sop s LEFT JOIN tb_sop_approval a ON a.id_sop=s.id_sop AND a.id_user=" . (int)$_SESSION['id_user'] . " ORDER BY s.tipe_sop ASC, s.id_sop DESC");
     }
 ?>
 
@@ -89,6 +103,12 @@
             </div>
             <div class="app-content pb-5">
                 <div class="container-fluid">
+                    <?php if ($sop_notice !== ''): ?>
+                        <div class="alert alert-info alert-dismissible fade show" role="alert">
+                            <?= htmlspecialchars($sop_notice) ?>
+                            <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
+                        </div>
+                    <?php endif; ?>
                     <!-- Filter Departemen -->
                     <div class="card border-0 shadow-sm rounded-3 mb-4">
                         <div class="card-body py-2 px-3">
@@ -112,7 +132,13 @@
                         $has_data = false;
                         while($row = mysqli_fetch_assoc($resultsop)){ 
                             $has_data = true;
-                            $file_path = "assets/pdf/sop/" . $row['namafile_sop'];
+                            $file_name = basename((string)$row['namafile_sop']);
+                            $file_disk_path = __DIR__ . '/../../assets/pdf/sop/' . $file_name;
+                            $app_base_url = rtrim(str_replace('\\', '/', dirname($_SERVER['SCRIPT_NAME'] ?? '/index.php')), '/');
+                            $file_path = $app_base_url . '/assets/pdf/sop/' . rawurlencode($file_name);
+                            $file_exists = is_file($file_disk_path);
+                            $approval_in_scope = sopUserIsInScope($conn, (int)$row['id_sop'], $departement);
+                            $approval_state = !empty($row['user_approved_at']) ? ['approved_at' => $row['user_approved_at']] : null;
                         ?>
                             <div class="col-12 col-sm-6 col-md-4 col-lg-3">
                                 <div class="card h-100 border-0 shadow-sm rounded-3 hover-shadow transition">
@@ -125,6 +151,15 @@
                                         <button type="button" class="btn btn-outline-primary btn-sm w-100 mt-auto" data-bs-toggle="modal" data-bs-target="#openSOP<?= $row['id_sop'] ?>">
                                             <i class="bi bi-file-earmark-pdf me-1"></i> Buka SOP
                                         </button>
+                                        <?php if ($approval_in_scope): ?>
+                                            <div class="mt-2 text-center">
+                                                <?php if ($approval_state): ?>
+                                                    <span class="badge bg-success"><i class="bi bi-check-circle me-1"></i>Sudah menyetujui</span>
+                                                <?php else: ?>
+                                                    <span class="badge bg-warning text-dark"><i class="bi bi-exclamation-circle me-1"></i>Menunggu persetujuan</span>
+                                                <?php endif; ?>
+                                            </div>
+                                        <?php endif; ?>
                                     </div>
                                 </div>
                             </div>
@@ -137,15 +172,32 @@
                                                 <?= htmlspecialchars($row['kode_sop']." - ".$row['nama_sop']) ?>
                                             </h5>
                                             <div class="d-flex align-items-center gap-2">
-                                                <a href="<?= htmlspecialchars($file_path) ?>" target="_blank" class="btn btn-sm btn-outline-secondary">
+                                                <a href="<?= htmlspecialchars($file_path, ENT_QUOTES, 'UTF-8') ?>" target="_blank" class="btn btn-sm btn-outline-secondary">
                                                     <i class="bi bi-box-arrow-up-right me-1"></i> Tab Baru
                                                 </a>
                                                 <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
                                             </div>
                                         </div>
-                                        <div class="modal-body p-0" style="background-color: #525659;">
-                                            <iframe src="<?= htmlspecialchars($file_path) ?>" width="100%" height="700px" style="border: none;"></iframe>
+                                        <div class="modal-body p-0" style="background-color: #525659; min-height: 300px;">
+                                            <?php if ($file_exists): ?>
+                                                <iframe src="<?= htmlspecialchars($file_path, ENT_QUOTES, 'UTF-8') ?>" width="100%" height="700px" style="border: none; display: block;"></iframe>
+                                            <?php else: ?>
+                                                <div class="alert alert-danger m-3">File PDF tidak ditemukan di server. Periksa kembali file SOP pada menu Kelola / Upload SOP.</div>
+                                            <?php endif; ?>
                                         </div>
+                                        <?php if ($approval_in_scope): ?>
+                                            <div class="modal-footer">
+                                                <?php if ($approval_state): ?>
+                                                    <div class="me-auto text-success small"><i class="bi bi-check-circle me-1"></i>Persetujuan Anda tercatat pada <?= htmlspecialchars($approval_state['approved_at']) ?></div>
+                                                <?php else: ?>
+                                                    <div class="me-auto small text-muted">Dengan menyetujui, Anda menyatakan telah membaca dan memahami SOP ini.</div>
+                                                    <form method="post">
+                                                        <input type="hidden" name="id_sop" value="<?= (int)$row['id_sop'] ?>">
+                                                        <button type="submit" name="approve_sop" value="1" class="btn btn-success"><i class="bi bi-check2-circle me-1"></i>Saya sudah membaca dan menyetujui</button>
+                                                    </form>
+                                                <?php endif; ?>
+                                            </div>
+                                        <?php endif; ?>
                                     </div>
                                 </div>
                             </div>

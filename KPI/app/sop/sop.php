@@ -10,7 +10,8 @@
         require 'helper/getUser.php';
         require_once 'helper/sop_approval.php';
         sopEnsureApprovalSchema($conn);
-        $resultsop = sopGetUserSopList($conn, (int)$_SESSION['id_user'], $departement);
+        $current_user_id = (int)$_SESSION['id_user'];
+        $resultsop = mysqli_query($conn, "SELECT s.*, a.approved_at AS user_approved_at FROM tb_sop s LEFT JOIN tb_sop_approval a ON a.id_sop=s.id_sop AND a.id_user=$current_user_id WHERE s.is_karisma=1 ORDER BY s.id_sop DESC");
     }
 
     $sop_notice = '';
@@ -108,9 +109,13 @@
                     <div class="row g-3">
                         <?php 
                         $has_data = false;
-                        while($row = mysqli_fetch_assoc($resultsop)){ 
+                        while($resultsop && ($row = mysqli_fetch_assoc($resultsop))){ 
                             $has_data = true;
-                            $file_path = "assets/pdf/sop/" . $row['namafile_sop'];
+                            $file_name = basename((string)$row['namafile_sop']);
+                            $file_disk_path = __DIR__ . '/../../assets/pdf/sop/' . $file_name;
+                            $app_base_url = rtrim(str_replace('\\', '/', dirname($_SERVER['SCRIPT_NAME'] ?? '/index.php')), '/');
+                            $file_path = $app_base_url . '/assets/pdf/sop/' . rawurlencode($file_name);
+                            $file_exists = is_file($file_disk_path);
                             $approval_in_scope = sopUserIsInScope($conn, (int)$row['id_sop'], $departement);
                             $approval_state = !empty($row['user_approved_at']) ? ['approved_at' => $row['user_approved_at']] : null;
                         ?>
@@ -146,14 +151,18 @@
                                                 <?= htmlspecialchars($row['kode_sop']." - ".$row['nama_sop']) ?>
                                             </h5>
                                             <div class="d-flex align-items-center gap-2">
-                                                <a href="<?= htmlspecialchars($file_path) ?>" target="_blank" class="btn btn-sm btn-outline-secondary">
+                                                <a href="<?= htmlspecialchars($file_path, ENT_QUOTES, 'UTF-8') ?>" target="_blank" class="btn btn-sm btn-outline-secondary">
                                                     <i class="bi bi-box-arrow-up-right me-1"></i> Tab Baru
                                                 </a>
                                                 <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
                                             </div>
                                         </div>
-                                        <div class="modal-body p-0" style="background-color: #525659;">
-                                            <iframe src="<?= htmlspecialchars($file_path) ?>" width="100%" height="700px" style="border: none;"></iframe>
+                                        <div class="modal-body p-0" style="background-color: #525659; min-height: 300px;">
+                                            <?php if ($file_exists): ?>
+                                                <iframe src="<?= htmlspecialchars($file_path, ENT_QUOTES, 'UTF-8') ?>" width="100%" height="700px" style="border: none; display: block;"></iframe>
+                                            <?php else: ?>
+                                                <div class="alert alert-danger m-3">File PDF tidak ditemukan di server. Periksa kembali file SOP pada menu Kelola / Upload SOP.</div>
+                                            <?php endif; ?>
                                         </div>
                                         <?php if ($approval_in_scope): ?>
                                             <div class="modal-footer">
